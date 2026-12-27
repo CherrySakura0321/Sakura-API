@@ -22,13 +22,14 @@ import { persist } from 'zustand/middleware'
 interface NotificationState {
   // Last read Notice content signature (full trimmed message)
   lastReadNotice: string
+  lastReadNoticeByUser: Record<string, string>
   // Array of read announcement keys (id or content hash)
   readAnnouncementKeys: string[]
   // Timestamp of last "Close Today" action
   closedUntilDate: string | null
 
   // Actions
-  markNoticeRead: (noticeContent: string) => void
+  markNoticeRead: (noticeContent: string, userId?: number) => void
   markAnnouncementsRead: (keys: string[]) => void
   setClosedUntilDate: (date: string | null) => void
   isAnnouncementRead: (key: string) => boolean
@@ -43,13 +44,23 @@ export const useNotificationStore = create<NotificationState>()(
   persist(
     (set, get) => ({
       lastReadNotice: '',
+      lastReadNoticeByUser: {},
       readAnnouncementKeys: [],
       closedUntilDate: null,
 
-      markNoticeRead: (noticeContent: string) => {
+      markNoticeRead: (noticeContent: string, userId?: number) => {
         // Persist the full trimmed content so edits beyond 100 chars register
         const normalizedContent = noticeContent.trim()
-        set({ lastReadNotice: normalizedContent })
+        if (userId === undefined) {
+          set({ lastReadNotice: normalizedContent })
+        } else {
+          set((state) => ({
+            lastReadNoticeByUser: {
+              ...state.lastReadNoticeByUser,
+              [userId]: normalizedContent,
+            },
+          }))
+        }
       },
 
       markAnnouncementsRead: (keys: string[]) => {
@@ -80,6 +91,7 @@ export const useNotificationStore = create<NotificationState>()(
       name: 'notification-storage',
       partialize: (state) => ({
         lastReadNotice: state.lastReadNotice,
+        lastReadNoticeByUser: state.lastReadNoticeByUser,
         readAnnouncementKeys: state.readAnnouncementKeys,
         closedUntilDate: state.closedUntilDate,
       }),

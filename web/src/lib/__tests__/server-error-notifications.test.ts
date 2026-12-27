@@ -304,23 +304,23 @@ it.each([200, 401])(
       access_expires_at: 2_000_000_000,
     }
     const open = vi.spyOn(XMLHttpRequest.prototype, 'open')
-    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(
-      function (this: XMLHttpRequest) {
-        Object.defineProperties(this, {
-          status: { value: refreshStatus, configurable: true },
-          statusText: { value: 'Refresh response', configurable: true },
-          responseText: {
-            value: JSON.stringify({
-              success: refreshStatus === 200,
-              data: fresh,
-            }),
-            configurable: true,
-          },
-          readyState: { value: 4, configurable: true },
-        })
-        this.onloadend?.(new ProgressEvent('loadend'))
-      }
-    )
+    vi.spyOn(XMLHttpRequest.prototype, 'send').mockImplementation(function (
+      this: XMLHttpRequest
+    ) {
+      Object.defineProperties(this, {
+        status: { value: refreshStatus, configurable: true },
+        statusText: { value: 'Refresh response', configurable: true },
+        responseText: {
+          value: JSON.stringify({
+            success: refreshStatus === 200,
+            data: fresh,
+          }),
+          configurable: true,
+        },
+        readyState: { value: 4, configurable: true },
+      })
+      this.onloadend?.(new ProgressEvent('loadend'))
+    })
     let requests = 0
     api.defaults.adapter = async (config) => {
       requests++
@@ -413,6 +413,51 @@ it('never refreshes or replays a failed single-use authorization request', async
   expect(notify.mock.calls.map(([message]) => message)).toEqual([
     'Proof rejected',
   ])
+})
+
+it('cancels a session-bound request when its account changes before a response', async () => {
+  const first: AuthBundle = {
+    access_token: 'first-access',
+    token_type: 'Bearer',
+    access_expires_at: 2_000_000_000,
+    user: { id: 1, username: 'first-user', role: 1 },
+    session: {
+      sid: 'announcement-session-first',
+      current: true,
+      login_method: 'password',
+      ip: '',
+      user_agent: '',
+      created_at: 1,
+      last_active_at: 1,
+      expires_at: 2_000_000_000,
+    },
+  }
+  useAuthStore.getState().auth.setBundle(first)
+  const send = vi.spyOn(XMLHttpRequest.prototype, 'send')
+  const adapter = vi.fn<AxiosAdapter>(async (config) => {
+    useAuthStore.getState().auth.setBundle({
+      ...first,
+      user: { id: 2, username: 'second-user', role: 1 },
+      session: { ...first.session, sid: 'announcement-session-second' },
+    })
+    throw new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, {
+      data: {},
+      status: 401,
+      statusText: 'Unauthorized',
+      headers: {},
+      config,
+    })
+  })
+  api.defaults.adapter = adapter
+
+  await expect(
+    api.get('/api/announcements', {
+      dashboardSessionID: first.session.sid,
+    })
+  ).rejects.toBeInstanceOf(CanceledError)
+  expect(adapter).toHaveBeenCalledTimes(1)
+  expect(send).not.toHaveBeenCalled()
+  expect(useAuthStore.getState().auth.user?.id).toBe(2)
 })
 
 it('rejects an unsuccessful setting update so callers cannot proceed as if it saved, with one useful notification', async () => {

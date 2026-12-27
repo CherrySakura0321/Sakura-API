@@ -66,7 +66,20 @@ func notifyAdmins(notifyType string, receives func(role int, setting dto.UserSet
 	return sentCount
 }
 
-var errNotificationLimitExceeded = errors.New("notification limit exceeded")
+var (
+	errNotificationLimitExceeded      = errors.New("notification limit exceeded")
+	errNotificationLimitUnavailable   = errors.New("notification limit unavailable")
+	errNotificationInvalidDestination = errors.New("invalid notification destination")
+)
+
+type notificationHTTPError struct {
+	transport string
+	status    int
+}
+
+func (err notificationHTTPError) Error() string {
+	return fmt.Sprintf("%s request failed with status code: %d", err.transport, err.status)
+}
 
 func NotifyUser(userId int, userEmail string, userSetting dto.UserSetting, data dto.Notify) error {
 	notifyType := userSetting.NotifyType
@@ -78,7 +91,7 @@ func NotifyUser(userId int, userEmail string, userSetting dto.UserSetting, data 
 	canSend, err := CheckNotificationLimit(userId, data.Type)
 	if err != nil {
 		common.SysLog(common.LogText("failed to check notification limit: %s", err.Error()))
-		return err
+		return fmt.Errorf("%w: %w", errNotificationLimitUnavailable, err)
 	}
 	if !canSend {
 		return fmt.Errorf("%w for user %d with type %s", errNotificationLimitExceeded, userId, notifyType)
@@ -170,12 +183,12 @@ func sendBarkNotify(barkURL string, data dto.Notify) error {
 
 		// 检查响应状态
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("bark request failed with status code: %d", resp.StatusCode)
+			return notificationHTTPError{transport: "bark", status: resp.StatusCode}
 		}
 	} else {
 		// SSRF防护：验证Bark URL（非Worker模式）
 		if err := ValidateSSRFProtectedFetchURL(finalURL); err != nil {
-			return fmt.Errorf("request reject: %v", err)
+			return fmt.Errorf("%w: %v", errNotificationInvalidDestination, err)
 		}
 
 		// 直接发送请求
@@ -197,7 +210,7 @@ func sendBarkNotify(barkURL string, data dto.Notify) error {
 
 		// 检查响应状态
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("bark request failed with status code: %d", resp.StatusCode)
+			return notificationHTTPError{transport: "bark", status: resp.StatusCode}
 		}
 	}
 
@@ -263,12 +276,12 @@ func sendGotifyNotify(gotifyUrl string, gotifyToken string, priority int, data d
 
 		// 检查响应状态
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("gotify request failed with status code: %d", resp.StatusCode)
+			return notificationHTTPError{transport: "gotify", status: resp.StatusCode}
 		}
 	} else {
 		// SSRF防护：验证Gotify URL（非Worker模式）
 		if err := ValidateSSRFProtectedFetchURL(finalURL); err != nil {
-			return fmt.Errorf("request reject: %v", err)
+			return fmt.Errorf("%w: %v", errNotificationInvalidDestination, err)
 		}
 
 		// 直接发送请求
@@ -291,7 +304,7 @@ func sendGotifyNotify(gotifyUrl string, gotifyToken string, priority int, data d
 
 		// 检查响应状态
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("gotify request failed with status code: %d", resp.StatusCode)
+			return notificationHTTPError{transport: "gotify", status: resp.StatusCode}
 		}
 	}
 

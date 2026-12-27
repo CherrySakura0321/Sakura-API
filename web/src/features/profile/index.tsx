@@ -16,11 +16,14 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import { useQueryClient } from '@tanstack/react-query'
+
 import { Main } from '@/components/layout'
 import {
   CardStaggerContainer,
   CardStaggerItem,
 } from '@/components/page-transition'
+import { announcementInboxKey } from '@/features/announcements/api'
 import { useStatus } from '@/hooks/use-status'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -33,6 +36,7 @@ import { useProfile } from './hooks'
 
 export function Profile() {
   const { profile, loading, refreshProfile } = useProfile()
+  const queryClient = useQueryClient()
   const { status } = useStatus()
   const permissions = useAuthStore((s) => s.auth.user?.permissions)
 
@@ -60,7 +64,12 @@ export function Profile() {
                 <ProfileSettingsCard
                   profile={profile}
                   loading={loading}
-                  onProfileUpdate={refreshProfile}
+                  onProfileUpdate={() => {
+                    void queryClient.invalidateQueries({
+                      queryKey: announcementInboxKey,
+                    })
+                    return refreshProfile()
+                  }}
                   quotaRemindEnabled={quotaRemindEnabled}
                   quotaRemindThreshold={quotaRemindThreshold}
                 />

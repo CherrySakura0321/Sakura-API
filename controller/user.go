@@ -1351,8 +1351,12 @@ type UpdateUserSettingRequest struct {
 	GotifyPriority                   int     `json:"gotify_priority,omitempty"`
 	UpstreamModelUpdateNotifyEnabled *bool   `json:"upstream_model_update_notify_enabled,omitempty"`
 	ChannelNotifyEnabled             *bool   `json:"channel_notify_enabled,omitempty"`
-	AcceptUnsetModelRatioModel       bool    `json:"accept_unset_model_ratio_model"`
-	RecordIpLog                      bool    `json:"record_ip_log"`
+	ModelListedNotifyEnabled         *bool   `json:"model_listed_notify_enabled,omitempty"`
+	ModelDelistedNotifyEnabled       *bool   `json:"model_delisted_notify_enabled,omitempty"`
+	ModelPriceNotifyEnabled          *bool   `json:"model_price_notify_enabled,omitempty"`
+	AdminAnnouncementNotifyEnabled   *bool   `json:"admin_announcement_notify_enabled,omitempty"`
+	AcceptUnsetModelRatioModel       *bool   `json:"accept_unset_model_ratio_model"`
+	RecordIpLog                      *bool   `json:"record_ip_log"`
 }
 
 func UpdateUserSetting(c *gin.Context) {
@@ -1447,11 +1451,19 @@ func UpdateUserSetting(c *gin.Context) {
 	settings := user.GetSetting()
 	settings.NotifyType = req.QuotaWarningType
 	settings.QuotaWarningThreshold = req.QuotaWarningThreshold
-	settings.AcceptUnsetRatioModel = req.AcceptUnsetModelRatioModel
-	settings.RecordIpLog = req.RecordIpLog
+	if req.AcceptUnsetModelRatioModel != nil {
+		settings.AcceptUnsetRatioModel = *req.AcceptUnsetModelRatioModel
+	}
+	if req.RecordIpLog != nil {
+		settings.RecordIpLog = *req.RecordIpLog
+	}
 	if req.QuotaWarningEnabled != nil {
 		settings.QuotaWarningEnabled = req.QuotaWarningEnabled
 	}
+	setAnnouncementPreference(req.ModelListedNotifyEnabled, &settings.ModelListedNotifyEnabled, &settings.ModelListedNotifySince)
+	setAnnouncementPreference(req.ModelDelistedNotifyEnabled, &settings.ModelDelistedNotifyEnabled, &settings.ModelDelistedNotifySince)
+	setAnnouncementPreference(req.ModelPriceNotifyEnabled, &settings.ModelPriceNotifyEnabled, &settings.ModelPriceNotifySince)
+	setAnnouncementPreference(req.AdminAnnouncementNotifyEnabled, &settings.AdminAnnouncementNotifyEnabled, &settings.AdminAnnouncementNotifySince)
 	if user.Role >= common.RoleAdminUser {
 		if req.UpstreamModelUpdateNotifyEnabled != nil {
 			settings.UpstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled
@@ -1492,4 +1504,15 @@ func UpdateUserSetting(c *gin.Context) {
 	}
 
 	common.ApiSuccessT(c, "Settings updated", nil)
+}
+
+func setAnnouncementPreference(value *bool, enabled *bool, since *int64) {
+	if value == nil || *value == *enabled {
+		return
+	}
+	*enabled = *value
+	*since = 0
+	if *enabled {
+		*since = common.GetTimestamp()
+	}
 }

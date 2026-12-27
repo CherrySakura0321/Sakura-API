@@ -418,8 +418,12 @@ type ModelConnection struct {
 }
 
 func GetModelConnections() ([]ModelConnection, error) {
+	return getModelConnections(DB)
+}
+
+func getModelConnections(db *gorm.DB) ([]ModelConnection, error) {
 	var connections []ModelConnection
-	err := DB.Table("abilities").
+	err := db.Table("abilities").
 		Select("abilities.*, channels.type as channel_type, channels.name as channel_name").
 		Joins("JOIN channels ON abilities.channel_id = channels.id").
 		Where("abilities.enabled = ? AND channels.status = ?", true, common.ChannelStatusEnabled).

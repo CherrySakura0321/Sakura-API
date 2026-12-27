@@ -724,3 +724,42 @@ func TestUpdateUserSettingKeepsWhatTheRequestLeavesOut(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateUserSettingRoundTripsIndependentAnnouncementOptIns(t *testing.T) {
+	db := setupManageUserTestDB(t)
+	user := model.User{Username: "announcement-setting", AffCode: "announcement-setting", Role: common.RoleCommonUser, Status: common.UserStatusEnabled}
+	user.SetSetting(dto.UserSetting{Language: "zhCN", RecordIpLog: true})
+	require.NoError(t, db.Create(&user).Error)
+
+	save := func(body string) dto.UserSetting {
+		t.Helper()
+		recorder := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(recorder)
+		c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(body))
+		c.Request.Header.Set("Content-Type", "application/json")
+		c.Set("id", user.Id)
+		UpdateUserSetting(c)
+		require.Contains(t, recorder.Body.String(), `"success":true`)
+		require.NoError(t, db.Take(&user, user.Id).Error)
+		return user.GetSetting()
+	}
+	assert.False(t, user.GetSetting().ModelListedNotifyEnabled)
+	state := save(`{"notify_type":"email","model_listed_notify_enabled":true,"model_price_notify_enabled":true}`)
+	assert.True(t, state.ModelListedNotifyEnabled)
+	assert.False(t, state.ModelDelistedNotifyEnabled)
+	assert.True(t, state.ModelPriceNotifyEnabled)
+	assert.Positive(t, state.ModelListedNotifySince)
+
+	legacy := save(`{"notify_type":"email","quota_warning_threshold":1000}`)
+	assert.Equal(t, state.ModelListedNotifySince, legacy.ModelListedNotifySince)
+	assert.True(t, legacy.ModelPriceNotifyEnabled)
+	assert.True(t, legacy.RecordIpLog)
+	assert.Equal(t, "zhCN", legacy.Language)
+
+	cancel := save(`{"notify_type":"email","model_listed_notify_enabled":false,"admin_announcement_notify_enabled":true}`)
+	assert.False(t, cancel.ModelListedNotifyEnabled)
+	assert.Zero(t, cancel.ModelListedNotifySince)
+	assert.True(t, cancel.ModelPriceNotifyEnabled)
+	assert.True(t, cancel.AdminAnnouncementNotifyEnabled)
+	assert.Equal(t, float64(0), cancel.QuotaWarningThreshold)
+}

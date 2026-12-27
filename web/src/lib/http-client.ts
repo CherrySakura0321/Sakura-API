@@ -41,6 +41,7 @@ declare module 'axios' {
     authRetry?: boolean
     acceptAuthRotation?: boolean
     singleUseAuthorization?: boolean
+    dashboardSessionID?: string
   }
 }
 
@@ -62,7 +63,10 @@ api.get = ((url: string, config: ApiRequestConfig = {}) => {
   if (config.disableDuplicate) return originalGet(url, config)
 
   const params = config.params ? JSON.stringify(config.params) : '{}'
-  const sessionSID = useAuthStore.getState().auth.session?.sid || 'anonymous'
+  const sessionSID =
+    config.dashboardSessionID ??
+    useAuthStore.getState().auth.session?.sid ??
+    'anonymous'
   const key = `${sessionSID}:${url}?${params}`
   const existingRequest = inFlightGet.get(key)
   if (existingRequest) return existingRequest
@@ -83,8 +87,18 @@ function redirectToSignIn(): void {
   }
 }
 
+function requireSameDashboardSession(config?: ApiRequestConfig): void {
+  if (
+    config?.dashboardSessionID !== undefined &&
+    config.dashboardSessionID !== useAuthStore.getState().auth.session?.sid
+  ) {
+    throw new axios.CanceledError('Dashboard session changed')
+  }
+}
+
 api.interceptors.response.use(
   (response) => {
+    requireSameDashboardSession(response.config)
     if (response.config.acceptAuthRotation && response.data?.success === true) {
       applyAuthRotation(response.data.data)
     }
@@ -93,6 +107,7 @@ api.interceptors.response.use(
   },
   async (error) => {
     const config = error?.config as ApiRequestConfig | undefined
+    requireSameDashboardSession(config)
     const skipErrorHandler = config?.skipErrorHandler
     const status = error?.response?.status
 
@@ -101,6 +116,7 @@ api.interceptors.response.use(
         config.authRetry = true
         const outcome = await refreshAuthentication()
         if (outcome.kind === 'authenticated') {
+          requireSameDashboardSession(config)
           const token = useAuthStore.getState().auth.accessToken
           if (token) {
             config.headers = {
@@ -112,6 +128,9 @@ api.interceptors.response.use(
         }
 
         if (outcome.kind === 'anonymous' || outcome.kind === 'out_of_sync') {
+          if (useAuthStore.getState().auth.session) {
+            requireSameDashboardSession(config)
+          }
           if (!skipErrorHandler) {
             handleServerError({
               message: t('Session expired!'),
@@ -145,11 +164,13 @@ api.interceptors.response.use(
 )
 
 api.interceptors.request.use(async (config) => {
+  requireSameDashboardSession(config)
   if (config.singleUseAuthorization || config.headers.has('X-Security-Proof')) {
     // Refresh before spending a proof/flow, never by replaying its request.
     config.skipAuthRefresh = true
     try {
       const headers = await getFreshAuthHeaders()
+      requireSameDashboardSession(config)
       for (const [name, value] of Object.entries(headers)) {
         config.headers.set(name, value)
       }

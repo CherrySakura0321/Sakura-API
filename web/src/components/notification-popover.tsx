@@ -40,6 +40,7 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { AnnouncementPreview } from '@/features/announcements/components/announcement-preview'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
@@ -232,14 +233,12 @@ function AnnouncementsContent({
     )
   }
 
-  if (announcements.length === 0) {
-    return (
-      <EmptyState icon={<Megaphone />} title={t('No system announcements')} />
-    )
-  }
-
   return (
     <ScrollArea className='h-[min(52vh,28rem)] pr-3'>
+      <AnnouncementPreview />
+      {announcements.length === 0 && (
+        <EmptyState icon={<Megaphone />} title={t('No public announcements')} />
+      )}
       <div className='flex flex-col'>
         {announcements.map((item, idx) => {
           const announcementKey = getAnnouncementRenderKey(item)

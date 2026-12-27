@@ -85,12 +85,12 @@ func SendWebhookNotify(webhookURL string, secret string, data dto.Notify) error 
 
 		// 检查响应状态
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("webhook request failed with status code: %d", resp.StatusCode)
+			return notificationHTTPError{transport: "webhook", status: resp.StatusCode}
 		}
 	} else {
 		// SSRF防护：验证Webhook URL（非Worker模式）
 		if err := ValidateSSRFProtectedFetchURL(webhookURL); err != nil {
-			return fmt.Errorf("request reject: %v", err)
+			return fmt.Errorf("%w: %v", errNotificationInvalidDestination, err)
 		}
 
 		req, err = http.NewRequest(http.MethodPost, webhookURL, bytes.NewBuffer(payloadBytes))
@@ -117,7 +117,7 @@ func SendWebhookNotify(webhookURL string, secret string, data dto.Notify) error 
 
 		// 检查响应状态
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("webhook request failed with status code: %d", resp.StatusCode)
+			return notificationHTTPError{transport: "webhook", status: resp.StatusCode}
 		}
 	}
 

@@ -95,7 +95,14 @@ export type NotifyType = 'email' | 'webhook' | 'bark' | 'gotify'
 /**
  * Parsed user settings
  */
-export interface UserSettings {
+interface AnnouncementPreferences {
+  model_listed_notify_enabled?: boolean
+  model_delisted_notify_enabled?: boolean
+  model_price_notify_enabled?: boolean
+  admin_announcement_notify_enabled?: boolean
+}
+
+export interface UserSettings extends AnnouncementPreferences {
   /** Notification type */
   notify_type?: NotifyType
   /** Quota warning threshold in quota units; 0 or absent uses the site default */
@@ -153,7 +160,7 @@ export interface EmailBindingFlow extends AccountSecurityResult {
 /**
  * User settings update request
  */
-export interface UpdateUserSettingsRequest {
+export interface UpdateUserSettingsRequest extends AnnouncementPreferences {
   notify_type?: string
   quota_warning_threshold?: number
   quota_warning_enabled?: boolean

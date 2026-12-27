@@ -105,12 +105,12 @@ func SendEmail(subject string, receiver string, content string) error {
 	if settings.from == "" { // for compatibility
 		settings.from = settings.username
 	}
+	if settings.server == "" && settings.username == "" {
+		return NewMessage("SMTP server is not configured")
+	}
 	id, err := generateMessageID(settings.from)
 	if err != nil {
 		return err
-	}
-	if settings.server == "" && settings.username == "" {
-		return NewMessage("SMTP server is not configured")
 	}
 	encodedSubject := fmt.Sprintf("=?UTF-8?B?%s?=", base64.StdEncoding.EncodeToString([]byte(subject)))
 	mail := []byte(fmt.Sprintf("To: %s\r\n"+
@@ -151,9 +151,8 @@ func SendEmail(subject string, receiver string, content string) error {
 	if err != nil {
 		return err
 	}
-	err = client.Quit()
-	if err != nil {
-		SysError(LogText("failed to send email to %s: %v", receiver, err))
-	}
-	return err
+	// The server already accepted DATA. A failed QUIT cannot undo delivery,
+	// and reporting it as a send failure would invite a duplicate.
+	_ = client.Quit()
+	return nil
 }

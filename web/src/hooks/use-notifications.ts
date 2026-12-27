@@ -19,9 +19,11 @@ For commercial licensing, please contact support@quantumnous.com
 import { useQuery } from '@tanstack/react-query'
 import { useState, useMemo } from 'react'
 
+import { useAnnouncementInbox } from '@/features/announcements/hooks/use-announcement-inbox'
 import { useStatus } from '@/hooks/use-status'
 import { getNotice } from '@/lib/api'
 import { requireServerSuccess } from '@/lib/server-error-message'
+import { useAuthStore } from '@/stores/auth-store'
 import { useNotificationStore } from '@/stores/notification-store'
 
 function hashString(input: string): string {
@@ -59,11 +61,21 @@ function getAnnouncementKey(item: Record<string, unknown>): string {
   return `hash:${hashString(fingerprint)}`
 }
 
+export function legacyAnnouncementKey(
+  item: Record<string, unknown>,
+  userId?: number
+): string {
+  const key = getAnnouncementKey(item)
+  return userId === undefined ? key : `user:${userId}:${key}`
+}
+
 /**
  * Hook to manage notifications (Notice + Announcements)
  * Provides unread counts and read status management
  */
 export function useNotifications() {
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const inbox = useAnnouncementInbox(0, true)
   const [popoverOpen, setPopoverOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<'notice' | 'announcements'>(
     'notice'
@@ -92,12 +104,13 @@ export function useNotifications() {
   }, [announcementsEnabled, status?.announcements])
 
   // Notification store
-  const {
-    lastReadNotice,
-    markNoticeRead,
-    markAnnouncementsRead,
-    isAnnouncementRead,
-  } = useNotificationStore()
+  const { markNoticeRead, markAnnouncementsRead, readAnnouncementKeys } =
+    useNotificationStore()
+  const lastReadNotice = useNotificationStore((state) =>
+    userId === undefined
+      ? state.lastReadNotice
+      : state.lastReadNoticeByUser[userId]
+  )
 
   // Extract notice content
   const noticeContent = noticeResponse?.success
@@ -111,22 +124,29 @@ export function useNotifications() {
 
     const announcementsUnread = announcements.filter(
       (item: Record<string, unknown>) => {
-        const key = getAnnouncementKey(item)
-        return !isAnnouncementRead(key)
+        const key = legacyAnnouncementKey(item, userId)
+        return !readAnnouncementKeys.includes(key)
       }
     ).length
 
     return {
       notice: noticeUnread,
-      announcements: announcementsUnread,
-      total: noticeUnread + announcementsUnread,
+      announcements: announcementsUnread + (inbox.data?.unread ?? 0),
+      total: noticeUnread + announcementsUnread + (inbox.data?.unread ?? 0),
     }
-  }, [noticeContent, lastReadNotice, announcements, isAnnouncementRead])
+  }, [
+    noticeContent,
+    lastReadNotice,
+    announcements,
+    readAnnouncementKeys,
+    userId,
+    inbox.data?.unread,
+  ])
 
   const markAnnouncementsAsRead = () => {
     if (announcements.length > 0) {
       const allKeys = announcements.map((item: Record<string, unknown>) =>
-        getAnnouncementKey(item)
+        legacyAnnouncementKey(item, userId)
       )
       markAnnouncementsRead(allKeys)
     }
@@ -138,7 +158,7 @@ export function useNotifications() {
 
     // Mark currently visible content as read when opening the notification center
     if (noticeContent) {
-      markNoticeRead(noticeContent)
+      markNoticeRead(noticeContent, userId)
     }
     if (nextTab === 'announcements') {
       markAnnouncementsAsRead()

@@ -26,6 +26,7 @@ import {
   Key,
   LayoutDashboard,
   ListTodo,
+  Megaphone,
   MessageSquare,
   PlugZap,
   Radio,
@@ -147,6 +148,12 @@ export function useSidebarData(badges: SidebarBadges = {}): SidebarData {
             title: t('Users'),
             url: '/users',
             icon: Users,
+          },
+          {
+            title: t('Announcement management'),
+            url: '/announcement-management',
+            icon: Megaphone,
+            requiredRole: ROLE.ADMIN,
           },
           {
             title: t('Redemption Codes'),

@@ -22,12 +22,17 @@ import { useTranslation } from 'react-i18next'
 
 import { IconBadge } from '@/components/ui/icon-badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { AnnouncementPreview } from '@/features/announcements/components/announcement-preview'
+import { useAnnouncementInbox } from '@/features/announcements/hooks/use-announcement-inbox'
 import { useAnnouncements } from '@/features/dashboard/hooks/use-status-data'
 import { getPreviewText } from '@/features/dashboard/lib'
 import type { AnnouncementItem } from '@/features/dashboard/types'
+import { legacyAnnouncementKey } from '@/hooks/use-notifications'
 import { getAnnouncementColorClass } from '@/lib/colors'
 import { formatDateTimeObject } from '@/lib/time'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
+import { useNotificationStore } from '@/stores/notification-store'
 
 import { PanelWrapper } from '../ui/panel-wrapper'
 import { AnnouncementDetailModal } from './announcement-detail-dialog'
@@ -45,14 +50,23 @@ const AnnouncementStatusDot = memo(function AnnouncementStatusDot(props: {
   )
 })
 
-export function AnnouncementsPanel() {
+export function AnnouncementsPanel(props: { legacyOnly?: boolean }) {
   const { t } = useTranslation()
+  const userId = useAuthStore((state) => state.auth.user?.id)
+  const markAnnouncementsRead = useNotificationStore(
+    (state) => state.markAnnouncementsRead
+  )
+  const readAnnouncementKeys = useNotificationStore(
+    (state) => state.readAnnouncementKeys
+  )
+  const inbox = useAnnouncementInbox()
   const { items: list, loading } = useAnnouncements()
   const [selectedAnnouncement, setSelectedAnnouncement] =
     useState<AnnouncementItem | null>(null)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
 
   const handleAnnouncementClick = (item: AnnouncementItem) => {
+    markAnnouncementsRead([legacyAnnouncementKey({ ...item }, userId)])
     setSelectedAnnouncement(item)
     setIsDialogOpen(true)
   }
@@ -64,17 +78,18 @@ export function AnnouncementsPanel() {
           <IconBadge tone='warning' size='sm'>
             <Megaphone />
           </IconBadge>
-          {t('Announcements')}
+          {props.legacyOnly ? t('Public announcements') : t('Announcements')}
         </span>
       }
       description={t('Latest platform updates and notices')}
       loading={loading}
-      empty={!list.length}
+      empty={!list.length && (props.legacyOnly || !inbox.data?.items.length)}
       emptyMessage={t('No announcements at this time')}
       height='h-72'
       contentClassName='p-0'
     >
       <ScrollArea className='h-72'>
+        {!props.legacyOnly && <AnnouncementPreview />}
         <div>
           {list.map((item: AnnouncementItem, idx: number) => {
             const key = item.id ?? `announcement-${idx}`
@@ -93,6 +108,13 @@ export function AnnouncementsPanel() {
                   <div className='flex min-w-0 flex-1 flex-col gap-1'>
                     <p className='line-clamp-1 text-sm font-medium'>
                       {getPreviewText(item.content)}
+                      {!readAnnouncementKeys.includes(
+                        legacyAnnouncementKey({ ...item }, userId)
+                      ) && (
+                        <span className='text-muted-foreground ms-2 text-xs'>
+                          {t('Unread')}
+                        </span>
+                      )}
                     </p>
                     <div className='flex items-center justify-between'>
                       {item.publishDate && (

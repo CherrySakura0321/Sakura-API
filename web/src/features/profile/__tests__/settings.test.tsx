@@ -262,18 +262,24 @@ describe('notifications a user receives', () => {
     }
   )
 
-  it('a user on a site with reminders off sees one line instead of notification settings', () => {
+  it('keeps the delivery method and opt-in switches when the site disables balance reminders', () => {
     renderNotificationTab(ROLE.USER, { notify_type: 'email' }, false)
+    expect(screen.getByText('Notification Method')).toBeInTheDocument()
     expect(
-      screen.getByText('No notifications are available to you right now')
-    ).toBeInTheDocument()
-    expect(screen.queryByText('Notification Method')).not.toBeInTheDocument()
+      screen.getByRole('switch', { name: 'Model listings' })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole('switch', { name: 'Model delistings' })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole('switch', { name: 'Model price changes' })
+    ).not.toBeChecked()
     expect(
       screen.queryByRole('switch', { name: 'Low balance reminder' })
     ).not.toBeInTheDocument()
   })
 
-  it('an admin on a site with reminders off keeps only the administrator notifications', () => {
+  it('an admin on a site with reminders off can still configure administrator notifications', () => {
     renderNotificationTab(ROLE.ADMIN, { notify_type: 'email' }, false)
     expect(
       screen.queryByRole('switch', { name: 'Low balance reminder' })
@@ -282,6 +288,26 @@ describe('notifications a user receives', () => {
       screen.getByRole('switch', { name: 'Channel notifications' })
     ).toBeInTheDocument()
     expect(screen.getByText('Notification Method')).toBeInTheDocument()
+  })
+
+  it('saves opting into listings and cancelling price changes independently', async () => {
+    const setting = {
+      notify_type: 'email' as const,
+      model_price_notify_enabled: true,
+    }
+    const put = mockSave(ROLE.USER, setting)
+    const onUpdate = renderNotificationTab(ROLE.USER, setting)
+    fireEvent.click(screen.getByRole('switch', { name: 'Model listings' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Model price changes' }))
+    await save(onUpdate)
+    expect(sentBody(put)).toMatchObject({
+      model_listed_notify_enabled: true,
+      model_price_notify_enabled: false,
+    })
+    expect(sentBody(put)).not.toHaveProperty('model_delisted_notify_enabled')
+    expect(sentBody(put)).not.toHaveProperty(
+      'admin_announcement_notify_enabled'
+    )
   })
 
   it('an empty threshold shows the site default and saves as the site default', async () => {

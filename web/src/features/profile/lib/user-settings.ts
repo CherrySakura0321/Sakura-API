@@ -21,7 +21,13 @@ import type { NotifyType, UpdateUserSettingsRequest } from '../types'
 import { parseUserSettings } from './format'
 
 /** Switches whose absence means "never chosen", which the server resolves */
-type DefaultedSwitch = 'quota_warning_enabled' | 'channel_notify_enabled'
+type DefaultedSwitch =
+  | 'quota_warning_enabled'
+  | 'channel_notify_enabled'
+  | 'model_listed_notify_enabled'
+  | 'model_delisted_notify_enabled'
+  | 'model_price_notify_enabled'
+  | 'admin_announcement_notify_enabled'
 
 type NormalizedUserSettings = Required<
   Omit<UpdateUserSettingsRequest, DefaultedSwitch>
@@ -57,5 +63,9 @@ export function normalizeUserSettings(
     upstream_model_update_notify_enabled:
       parsed.upstream_model_update_notify_enabled || false,
     channel_notify_enabled: parsed.channel_notify_enabled,
+    model_listed_notify_enabled: parsed.model_listed_notify_enabled,
+    model_delisted_notify_enabled: parsed.model_delisted_notify_enabled,
+    model_price_notify_enabled: parsed.model_price_notify_enabled,
+    admin_announcement_notify_enabled: parsed.admin_announcement_notify_enabled,
   }
 }

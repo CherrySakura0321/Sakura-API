@@ -59,6 +59,8 @@ interface MultiSelectProps {
   selected: string[]
   onChange: (values: string[]) => void
   placeholder?: string
+  /** Supply pre-filtered options and receive changes to the input text. */
+  onSearchChange?: (query: string) => void
   className?: string
   allowCreate?: boolean
   /** Split a custom entry or paste. The last part stays a draft while typing. */
@@ -127,6 +129,10 @@ export function MultiSelect(props: MultiSelectProps) {
   const [inputValue, setInputValue] = React.useState('')
   const [open, setOpen] = React.useState(false)
   const [expanded, setExpanded] = React.useState(false)
+  const updateInputValue = (value: string) => {
+    setInputValue(value)
+    props.onSearchChange?.(value)
+  }
 
   const selectedSet = React.useMemo(
     () => new Set(props.selected),
@@ -206,16 +212,16 @@ export function MultiSelect(props: MultiSelectProps) {
 
   const handleInputValueChange = (value: string) => {
     if (!props.allowCreate) {
-      setInputValue(value)
+      updateInputValue(value)
       return
     }
     const parts = splitValues(value)
     if (parts.length > 1) {
       addValues(parts.slice(0, -1))
-      setInputValue(parts.at(-1) ?? '')
+      updateInputValue(parts.at(-1) ?? '')
       return
     }
-    setInputValue(value)
+    updateInputValue(value)
   }
 
   const handlePaste = (event: React.ClipboardEvent<HTMLInputElement>): void => {
@@ -234,7 +240,7 @@ export function MultiSelect(props: MultiSelectProps) {
     if (parts.length < 2) return
     event.preventDefault()
     addValues(parts)
-    setInputValue('')
+    updateInputValue('')
   }
 
   const handleValueChange = (next: string[]) => {
@@ -243,7 +249,7 @@ export function MultiSelect(props: MultiSelectProps) {
     // UX patterns clear it. Clearing once a value is added makes batch picking
     // feel snappier and matches popular chip-style multiselects.
     if (next.length > props.selected.length) {
-      setInputValue('')
+      updateInputValue('')
     }
   }
 
@@ -279,7 +285,7 @@ export function MultiSelect(props: MultiSelectProps) {
       if (!hasHighlight) {
         event.preventDefault()
         addValues([trimmedInput])
-        setInputValue('')
+        updateInputValue('')
       }
     }
   }
@@ -288,6 +294,7 @@ export function MultiSelect(props: MultiSelectProps) {
     <Combobox
       multiple
       items={items}
+      filter={props.onSearchChange ? null : undefined}
       value={props.selected}
       onValueChange={handleValueChange}
       inputValue={inputValue}

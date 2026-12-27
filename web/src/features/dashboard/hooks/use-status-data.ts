@@ -1,3 +1,4 @@
+import { useAnnouncementInbox } from '@/features/announcements/hooks/use-announcement-inbox'
 /*
 Copyright (C) 2023-2026 QuantumNous
 
@@ -63,11 +64,14 @@ export function useFAQ() {
  */
 export function useDashboardContentVisibility() {
   const { status } = useStatus()
+  const inbox = useAnnouncementInbox()
   const hasStatus = Boolean(status)
 
   return {
     apiInfo: hasStatus && status?.api_info_enabled !== false,
-    announcements: hasStatus && status?.announcements_enabled !== false,
+    announcements:
+      (hasStatus && status?.announcements_enabled !== false) ||
+      Boolean(inbox.data?.items.length),
     faq: hasStatus && status?.faq_enabled !== false,
     uptimeKuma: hasStatus && status?.uptime_kuma_enabled !== false,
   }
