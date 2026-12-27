@@ -337,7 +337,7 @@ func (history *responsesChatHistory) appendItem(ctx context.Context, item map[st
 		callID := strings.TrimSpace(kitutil.Interface2String(item["call_id"]))
 		if oaicache.BreakpointIndex(item["output"], "input_text", "text") >= 0 {
 			if len(history.pendingMedia) > 0 {
-				return nil, nil, fmt.Errorf("cannot defer earlier tool media past prompt_cache_breakpoint")
+				return nil, nil, fmt.Errorf("converting this request would move tool media past prompt_cache_breakpoint")
 			}
 			blocks, _ := item["output"].([]any)
 			for _, raw := range blocks {

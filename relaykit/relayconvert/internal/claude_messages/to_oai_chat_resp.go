@@ -249,7 +249,7 @@ func (s *ClaudeToChatStreamState) ConvertChunk(claudeResponse *dto.ClaudeRespons
 		}
 		args := *claudeResponse.Delta.PartialJson
 		if len(args) > sharedopenai.MaxToolCallBufferBytes-s.toolBytes {
-			return nil, fmt.Errorf("Claude tool call arguments exceed the buffer limit")
+			return nil, fmt.Errorf("Claude sent too much data in a single tool call")
 		}
 		s.toolBytes += len(args)
 		tool.arguments.WriteString(args)

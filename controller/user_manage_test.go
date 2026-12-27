@@ -731,35 +731,56 @@ func TestUpdateUserSettingRoundTripsIndependentAnnouncementOptIns(t *testing.T) 
 	user.SetSetting(dto.UserSetting{Language: "zhCN", RecordIpLog: true})
 	require.NoError(t, db.Create(&user).Error)
 
-	save := func(body string) dto.UserSetting {
+	update := func(handler gin.HandlerFunc, body string) dto.UserSetting {
 		t.Helper()
 		recorder := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(recorder)
 		c.Request = httptest.NewRequest(http.MethodPut, "/api/user/setting", strings.NewReader(body))
 		c.Request.Header.Set("Content-Type", "application/json")
 		c.Set("id", user.Id)
-		UpdateUserSetting(c)
+		handler(c)
 		require.Contains(t, recorder.Body.String(), `"success":true`)
 		require.NoError(t, db.Take(&user, user.Id).Error)
 		return user.GetSetting()
 	}
+	save := func(body string) dto.UserSetting { return update(UpdateUserSetting, body) }
 	assert.False(t, user.GetSetting().ModelListedNotifyEnabled)
 	state := save(`{"notify_type":"email","model_listed_notify_enabled":true,"model_price_notify_enabled":true}`)
 	assert.True(t, state.ModelListedNotifyEnabled)
 	assert.False(t, state.ModelDelistedNotifyEnabled)
 	assert.True(t, state.ModelPriceNotifyEnabled)
 	assert.Positive(t, state.ModelListedNotifySince)
+	assert.Nil(t, state.AdminAnnouncementNotifyEnabled)
 
 	legacy := save(`{"notify_type":"email","quota_warning_threshold":1000}`)
 	assert.Equal(t, state.ModelListedNotifySince, legacy.ModelListedNotifySince)
 	assert.True(t, legacy.ModelPriceNotifyEnabled)
 	assert.True(t, legacy.RecordIpLog)
 	assert.Equal(t, "zhCN", legacy.Language)
+	assert.Nil(t, legacy.AdminAnnouncementNotifyEnabled)
 
 	cancel := save(`{"notify_type":"email","model_listed_notify_enabled":false,"admin_announcement_notify_enabled":true}`)
 	assert.False(t, cancel.ModelListedNotifyEnabled)
 	assert.Zero(t, cancel.ModelListedNotifySince)
 	assert.True(t, cancel.ModelPriceNotifyEnabled)
-	assert.True(t, cancel.AdminAnnouncementNotifyEnabled)
+	require.NotNil(t, cancel.AdminAnnouncementNotifyEnabled)
+	assert.True(t, *cancel.AdminAnnouncementNotifyEnabled)
+	assert.Positive(t, cancel.AdminAnnouncementNotifySince)
 	assert.Equal(t, float64(0), cancel.QuotaWarningThreshold)
+	repeated := save(`{"notify_type":"email","admin_announcement_notify_enabled":true}`)
+	assert.Equal(t, cancel.AdminAnnouncementNotifySince, repeated.AdminAnnouncementNotifySince)
+	stopped := save(`{"notify_type":"email","admin_announcement_notify_enabled":false}`)
+	require.NotNil(t, stopped.AdminAnnouncementNotifyEnabled)
+	assert.False(t, *stopped.AdminAnnouncementNotifyEnabled)
+	assert.Zero(t, stopped.AdminAnnouncementNotifySince)
+	assert.Contains(t, user.Setting, `"admin_announcement_notify_enabled":false`)
+	for _, saved := range []dto.UserSetting{
+		save(`{"notify_type":"email","quota_warning_threshold":1000}`),
+		update(UpdateSelf, `{"language":"en"}`),
+		update(UpdateSelf, `{"sidebar_modules":"{}"}`),
+	} {
+		require.NotNil(t, saved.AdminAnnouncementNotifyEnabled)
+		assert.False(t, *saved.AdminAnnouncementNotifyEnabled)
+		assert.True(t, saved.ModelPriceNotifyEnabled)
+	}
 }

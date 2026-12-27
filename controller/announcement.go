@@ -55,30 +55,32 @@ func (draft *announcementDraft) normalize() error {
 		return common.NewMessage("Select at least one member")
 	}
 	if draft.Audience != model.AnnouncementMembers && (draft.Audience != model.AnnouncementAll || len(draft.MemberIDs) != 0) {
-		return common.NewMessage("Select a valid audience")
+		return common.NewMessage("Choose who can see the announcement")
 	}
 	return nil
 }
 
-func announcementError(c *gin.Context, err error) {
+func announcementError(c *gin.Context, err error, failure *common.Message) {
 	switch {
+	case errors.Is(err, model.ErrAnnouncementNoRecipients):
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("No one can receive this announcement"))
 	case errors.Is(err, model.ErrAnnouncementAudience):
-		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("The selected audience has unavailable members or is empty"))
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Some selected accounts are unavailable. Choose the members again."))
 	case errors.Is(err, model.ErrAnnouncementSnapshotChanged):
-		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("The audience changed. Preview the announcement again."))
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("The number of recipients changed. Preview the announcement again."))
 	case errors.Is(err, model.ErrAnnouncementConflict):
-		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("This announcement draft has already been submitted"))
+		common.ApiErrorStatus(c, http.StatusConflict, common.NewMessage("This preview was already used. Preview the announcement again."))
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Announcement not found"))
 	default:
-		common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Could not load or save announcements"))
+		common.ApiErrorStatus(c, http.StatusInternalServerError, failure)
 	}
 }
 
 func bindAnnouncementDraft(c *gin.Context, request any) bool {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 32*1024)
 	if err := common.DecodeJsonBody(c.Request.Body, request); err != nil {
-		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Check the announcement and try again"))
 		return false
 	}
 	return true
@@ -95,7 +97,7 @@ func PreviewAnnouncement(c *gin.Context) {
 	}
 	size, err := model.MeasureAnnouncementAudience(model.AnnouncementDB(c.Request.Context()), draft.Audience, draft.MemberIDs)
 	if err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not check the recipients. Try again."))
 		return
 	}
 	common.ApiSuccess(c, size)
@@ -112,12 +114,12 @@ func PublishAnnouncement(c *gin.Context) {
 	}
 	key, err := uuid.Parse(request.RequestKey)
 	if err != nil || key == uuid.Nil || request.ExpectedCount <= 0 {
-		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Preview the announcement again"))
 		return
 	}
 	encoded, err := common.Marshal(request.announcementDraft)
 	if err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not publish the announcement. Try again."))
 		return
 	}
 	actor := c.GetInt("id")
@@ -127,7 +129,7 @@ func PublishAnnouncement(c *gin.Context) {
 		Audience: request.Audience, Title: request.Title, Body: request.Body, External: request.External, ActorID: actor,
 	}, request.MemberIDs, request.ExpectedCount)
 	if err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not publish the announcement. Try again."))
 		return
 	}
 	if publication.External {
@@ -160,7 +162,7 @@ func announcementChanges(publication model.Announcement) ([]model.AnnouncementMo
 func announcementCursor(c *gin.Context) (int64, bool) {
 	cursor, err := strconv.ParseInt(c.DefaultQuery("before", "0"), 10, 64)
 	if err != nil || cursor < 0 {
-		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Refresh the page to see announcements"))
 		return 0, false
 	}
 	return cursor, true
@@ -169,11 +171,11 @@ func announcementCursor(c *gin.Context) (int64, bool) {
 func currentAnnouncementUser(c *gin.Context) (model.User, bool) {
 	user, err := model.AnnouncementUser(c.Request.Context(), c.GetInt("id"))
 	if errors.Is(err, gorm.ErrRecordNotFound) || err == nil && user.Status != common.UserStatusEnabled {
-		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Unauthorized, invalid user info"))
+		common.ApiErrorStatus(c, http.StatusUnauthorized, common.NewMessage("Sign in with an enabled account to see announcements"))
 		return model.User{}, false
 	}
 	if err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not load announcements. Try again."))
 		return model.User{}, false
 	}
 	return user, true
@@ -191,7 +193,7 @@ func GetAnnouncementInbox(c *gin.Context) {
 	guards := service.AnnouncementInboxAccess(user)
 	rows, unread, err := model.ListAnnouncementInbox(c.Request.Context(), user.Id, guards, cursor, announcementPageSize+1)
 	if err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not load announcements. Try again."))
 		return
 	}
 	var next int64
@@ -203,7 +205,7 @@ func GetAnnouncementInbox(c *gin.Context) {
 	for _, row := range rows {
 		changes, err := announcementChanges(row.Announcement)
 		if err != nil {
-			announcementError(c, err)
+			announcementError(c, err, common.NewMessage("Could not load announcements. Try again."))
 			return
 		}
 		items = append(items, announcementInboxItem{
@@ -217,7 +219,7 @@ func GetAnnouncementInbox(c *gin.Context) {
 func ReadAnnouncement(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Announcement not found"))
 		return
 	}
 	user, ok := currentAnnouncementUser(c)
@@ -226,7 +228,7 @@ func ReadAnnouncement(c *gin.Context) {
 	}
 	guards := service.AnnouncementInboxAccess(user)
 	if err := model.MarkAnnouncementRead(c.Request.Context(), user.Id, id, guards); err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not mark the announcement as read. Try again."))
 		return
 	}
 	common.ApiSuccess(c, nil)
@@ -239,7 +241,7 @@ func GetAnnouncementHistory(c *gin.Context) {
 	}
 	rows, err := model.ListAnnouncementHistory(c.Request.Context(), cursor, announcementPageSize+1)
 	if err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not load announcements. Try again."))
 		return
 	}
 	var next int64
@@ -255,7 +257,7 @@ func GetAnnouncementHistory(c *gin.Context) {
 	for _, row := range rows {
 		changes, err := announcementChanges(row.Announcement)
 		if err != nil {
-			announcementError(c, err)
+			announcementError(c, err, common.NewMessage("Could not load announcements. Try again."))
 			return
 		}
 		history = append(history, historyItem{AnnouncementProgress: row, Changes: changes})
@@ -266,12 +268,12 @@ func GetAnnouncementHistory(c *gin.Context) {
 func RetryAnnouncement(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Invalid parameters"))
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Announcement not found"))
 		return
 	}
 	count, err := model.RetryAnnouncementDeliveries(c.Request.Context(), id)
 	if err != nil {
-		announcementError(c, err)
+		announcementError(c, err, common.NewMessage("Could not retry the reminders. Try again."))
 		return
 	}
 	if count != 0 {

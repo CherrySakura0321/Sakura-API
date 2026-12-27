@@ -117,7 +117,8 @@ it('previews the chosen member and submits the confirmed draft once', async () =
   const dialog = await screen.findByRole('alertdialog', {
     name: 'Publish announcement',
   })
-  expect(within(dialog).getByText(/1 recipients/)).toBeVisible()
+  expect(within(dialog).getByText(/Site recipients \(1\)/)).toBeVisible()
+  expect(within(dialog).getByText('Only on the site')).toBeVisible()
   expect(within(dialog).getByText('Service window at noon')).toBeVisible()
   const send = within(dialog).getByRole('button', { name: 'Publish' })
   await user.dblClick(send)

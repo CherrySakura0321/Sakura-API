@@ -34,29 +34,31 @@ const (
 
 var (
 	ErrAnnouncementAudience        = errors.New("invalid announcement audience")
+	ErrAnnouncementNoRecipients    = errors.New("no announcement recipients")
 	ErrAnnouncementConflict        = errors.New("announcement request key already used")
 	ErrAnnouncementSnapshotChanged = errors.New("announcement audience count changed")
 )
 
 type Announcement struct {
-	ID            int64    `json:"id" gorm:"primaryKey"`
-	RequestKey    string   `json:"-" gorm:"size:128;not null;uniqueIndex"`
-	RequestDigest string   `json:"-" gorm:"size:64"`
-	Kind          string   `json:"kind" gorm:"size:24;not null"`
-	Audience      string   `json:"audience" gorm:"size:16;not null;index"`
-	ViewerGroup   string   `json:"viewer_group,omitempty" gorm:"size:64"`
-	RouteGroup    string   `json:"route_group,omitempty" gorm:"size:64"`
-	Guard         string   `json:"-" gorm:"size:64;index"`
-	Title         string   `json:"title,omitempty" gorm:"size:512"`
-	Body          string   `json:"body,omitempty" gorm:"type:text"`
-	Changes       LongText `json:"-"`
-	External      bool     `json:"external"`
-	ActorID       int      `json:"actor_id,omitempty"`
-	MaxUserID     int      `json:"-"`
-	ScanCursor    int      `json:"-"`
-	Expanded      bool     `json:"expanded" gorm:"not null;index"`
-	AudienceCount int64    `json:"audience_count"`
-	CreatedAt     int64    `json:"created_at"`
+	ID                   int64    `json:"id" gorm:"primaryKey"`
+	RequestKey           string   `json:"-" gorm:"size:128;not null;uniqueIndex"`
+	RequestDigest        string   `json:"-" gorm:"size:64"`
+	Kind                 string   `json:"kind" gorm:"size:24;not null"`
+	Audience             string   `json:"audience" gorm:"size:16;not null;index"`
+	ViewerGroup          string   `json:"viewer_group,omitempty" gorm:"size:64"`
+	RouteGroup           string   `json:"route_group,omitempty" gorm:"size:64"`
+	Guard                string   `json:"-" gorm:"size:64;index"`
+	Title                string   `json:"title,omitempty" gorm:"size:512"`
+	Body                 string   `json:"body,omitempty" gorm:"type:text"`
+	Changes              LongText `json:"-"`
+	External             bool     `json:"external"`
+	AdminNotifyByDefault bool     `json:"-"`
+	ActorID              int      `json:"actor_id,omitempty"`
+	MaxUserID            int      `json:"-"`
+	ScanCursor           int      `json:"-"`
+	Expanded             bool     `json:"expanded" gorm:"not null;index"`
+	AudienceCount        int64    `json:"audience_count"`
+	CreatedAt            int64    `json:"created_at"`
 }
 
 type AnnouncementRecipient struct {
@@ -82,19 +84,27 @@ func AnnouncementDB(ctx context.Context) *gorm.DB {
 	return DB.WithContext(ctx).Session(&gorm.Session{Logger: DB.Logger.LogMode(gormlogger.Silent)})
 }
 
-func (announcement Announcement) Subscribed(settings dto.UserSetting) bool {
+func (announcement Announcement) Subscription(settings dto.UserSetting) (enabled bool, since int64) {
 	switch announcement.Kind {
 	case AnnouncementManual:
-		return settings.AdminAnnouncementNotifyEnabled && announcement.CreatedAt >= settings.AdminAnnouncementNotifySince
+		if settings.AdminAnnouncementNotifyEnabled == nil {
+			return announcement.AdminNotifyByDefault, 0
+		}
+		return *settings.AdminAnnouncementNotifyEnabled, settings.AdminAnnouncementNotifySince
 	case AnnouncementListed:
-		return settings.ModelListedNotifyEnabled && announcement.CreatedAt >= settings.ModelListedNotifySince
+		return settings.ModelListedNotifyEnabled, settings.ModelListedNotifySince
 	case AnnouncementDelisted:
-		return settings.ModelDelistedNotifyEnabled && announcement.CreatedAt >= settings.ModelDelistedNotifySince
+		return settings.ModelDelistedNotifyEnabled, settings.ModelDelistedNotifySince
 	case AnnouncementPrice:
-		return settings.ModelPriceNotifyEnabled && announcement.CreatedAt >= settings.ModelPriceNotifySince
+		return settings.ModelPriceNotifyEnabled, settings.ModelPriceNotifySince
 	default:
-		return false
+		return false, 0
 	}
+}
+
+func (announcement Announcement) Subscribed(settings dto.UserSetting) bool {
+	enabled, since := announcement.Subscription(settings)
+	return enabled && announcement.CreatedAt >= since
 }
 
 type AnnouncementAudienceSize struct {
@@ -119,8 +129,12 @@ func MeasureAnnouncementAudience(db *gorm.DB, audience string, ids []int) (Annou
 		return size, ErrAnnouncementAudience
 	}
 	err := query.Select("COUNT(*) AS count, COALESCE(MAX(id), 0) AS max_id").Scan(&size).Error
-	if err == nil && (size.Count == 0 || audience == AnnouncementMembers && size.Count != int64(len(ids))) {
-		err = ErrAnnouncementAudience
+	if err == nil {
+		if size.Count == 0 {
+			err = ErrAnnouncementNoRecipients
+		} else if audience == AnnouncementMembers && size.Count != int64(len(ids)) {
+			err = ErrAnnouncementAudience
+		}
 	}
 	return size, err
 }
@@ -143,6 +157,8 @@ func CreateManualAnnouncement(ctx context.Context, publication Announcement, mem
 		publication.AudienceCount = size.Count
 		publication.MaxUserID = size.MaxID
 		publication.Expanded = !publication.External || publication.Audience == AnnouncementMembers
+		// Publications already in the database keep the earlier opt-in rule.
+		publication.AdminNotifyByDefault = publication.External
 		if err := tx.Create(&publication).Error; err != nil {
 			return err
 		}

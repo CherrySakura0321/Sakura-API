@@ -139,9 +139,18 @@ func expandAnnouncementAudience(ctx context.Context) error {
 }
 
 func receivesCatalogAnnouncement(announcement model.Announcement, user model.User) bool {
-	return user.Group == announcement.ViewerGroup &&
-		IsUserSelectableGroup(user.Group, announcement.RouteGroup) &&
+	return catalogAnnouncementGroupSkipReason(announcement, user) == "" &&
 		announcement.Subscribed(user.GetSetting())
+}
+
+func catalogAnnouncementGroupSkipReason(announcement model.Announcement, user model.User) string {
+	if user.Group != announcement.ViewerGroup {
+		return "member_group_changed"
+	}
+	if !IsUserSelectableGroup(user.Group, announcement.RouteGroup) {
+		return "model_group_unavailable"
+	}
+	return ""
 }
 
 type announcementSender func(int, string, dto.UserSetting, dto.Notify) error
@@ -233,13 +242,32 @@ func sendAnnouncementToMember(ctx context.Context, publication model.Announcemen
 		return deferUntil("account_lookup", time.Minute)
 	}
 	preferences := user.GetSetting()
-	if !publication.External || !publication.Subscribed(preferences) ||
-		publication.Audience == model.AnnouncementGroup && !receivesCatalogAnnouncement(publication, user) {
-		return deliveryResult{state: model.DeliverySkipped, reason: "preference_or_access"}
+	if !publication.External {
+		return deliveryResult{state: model.DeliverySkipped, reason: "site_only"}
+	}
+	if publication.Audience == model.AnnouncementGroup {
+		if reason := catalogAnnouncementGroupSkipReason(publication, user); reason != "" {
+			return deliveryResult{state: model.DeliverySkipped, reason: reason}
+		}
+	}
+	enabled, since := publication.Subscription(preferences)
+	if !enabled {
+		reason := "model_updates_off"
+		if publication.Kind == model.AnnouncementManual {
+			reason = "admin_announcements_off"
+		}
+		return deliveryResult{state: model.DeliverySkipped, reason: reason}
+	}
+	if publication.CreatedAt < since {
+		return deliveryResult{state: model.DeliverySkipped, reason: "enabled_after_publication"}
 	}
 	email, destination := announcementDestination(preferences, user.Email)
 	if destination == "missing" {
-		return deliveryResult{state: model.DeliverySkipped, reason: "no_destination"}
+		reason := "no_reminder_address"
+		if preferences.NotifyType == "" || preferences.NotifyType == dto.NotifyTypeEmail {
+			reason = "no_email_address"
+		}
+		return deliveryResult{state: model.DeliverySkipped, reason: reason}
 	}
 	if destination != "" {
 		return deliveryResult{state: model.DeliveryFailed, reason: destination}

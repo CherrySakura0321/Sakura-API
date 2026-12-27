@@ -65,7 +65,9 @@ function AnnouncementManagementLayout() {
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className='mb-3'>
               <TabsTrigger value='compose'>{t('Compose')}</TabsTrigger>
-              <TabsTrigger value='history'>{t('Delivery history')}</TabsTrigger>
+              <TabsTrigger value='history'>
+                {t('Announcement history')}
+              </TabsTrigger>
             </TabsList>
             <TabsContent value='compose' className='max-w-3xl' keepMounted>
               <AnnouncementComposer onPublished={() => setTab('history')} />

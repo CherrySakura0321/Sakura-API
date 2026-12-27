@@ -375,11 +375,11 @@ export function NotificationTab({
           />
           <SettingsSwitchField
             controlId='adminAnnouncementNotify'
-            label={t('Admin announcements outside the site')}
+            label={t('Admin announcement reminders')}
             description={t(
-              'Receive a copy by your selected notification method when an admin requests external delivery'
+              'You can still read announcements on the site after turning this off.'
             )}
-            checked={settings.admin_announcement_notify_enabled ?? false}
+            checked={settings.admin_announcement_notify_enabled ?? true}
             onCheckedChange={(checked) =>
               updateField('admin_announcement_notify_enabled', checked)
             }

@@ -202,14 +202,14 @@ func FinalizeCacheControl(req *dto.ClaudeRequest) []types.ConversionDiagnostic {
 	if invalidOrder {
 		losses = append(losses, types.ConversionDiagnostic{
 			Code: "cache_ttl_order", Path: "cache_control",
-			Message:  "Claude requires 1h breakpoints before 5m breakpoints, so later 1h breakpoints were omitted",
+			Message:  "Later 1h cache breakpoints were skipped. Put 1h breakpoints before 5m breakpoints for Claude.",
 			Severity: types.ConversionDiagnosticWarning,
 		})
 	}
 	if overLimit {
 		losses = append(losses, types.ConversionDiagnostic{
 			Code: "cache_breakpoint_limit", Path: "cache_control",
-			Message:  "Claude accepts four cache breakpoints, so later breakpoints were omitted",
+			Message:  "Claude accepts up to four cache breakpoints. Extra breakpoints were skipped.",
 			Severity: types.ConversionDiagnosticWarning,
 		})
 	}

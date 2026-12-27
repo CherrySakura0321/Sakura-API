@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/relaykit/dto"
 	"github.com/glebarez/sqlite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,9 +44,15 @@ func TestAnnouncementMigrationSQLite(t *testing.T) {
 			require.NoError(t, db.Raw("SELECT sqlite_version()").Scan(&version).Error)
 			t.Log("SQLite", version)
 
-			original := Announcement{RequestKey: "migration-fixture", Kind: AnnouncementManual, Audience: AnnouncementAll}
+			original := Announcement{RequestKey: "migration-fixture", Kind: AnnouncementManual, Audience: AnnouncementAll, External: true}
 			require.NoError(t, db.Create(&original).Error)
+			require.NoError(t, db.Exec("ALTER TABLE announcements DROP COLUMN admin_notify_by_default").Error)
 			require.NoError(t, migrateDB())
+			require.NoError(t, migrateDB())
+			var upgraded Announcement
+			require.NoError(t, db.Take(&upgraded, original.ID).Error)
+			assert.False(t, upgraded.AdminNotifyByDefault)
+			assert.False(t, upgraded.Subscribed(dto.UserSetting{}))
 			require.True(t, db.Migrator().HasTable(&AnnouncementCatalogState{}))
 			require.True(t, db.Migrator().HasIndex(&AnnouncementRecipient{}, "idx_announcement_delivery_due"))
 			assert.Error(t, db.Create(&Announcement{RequestKey: original.RequestKey, Kind: original.Kind, Audience: original.Audience}).Error)
@@ -62,8 +69,17 @@ func TestAnnouncementMigrationSQLite(t *testing.T) {
 				var member User
 				require.NoError(t, db.Where("username = ?", "legacy-member").Take(&member).Error)
 				assert.False(t, member.GetSetting().ModelListedNotifyEnabled)
-				assert.False(t, member.GetSetting().AdminAnnouncementNotifyEnabled)
+				assert.Nil(t, member.GetSetting().AdminAnnouncementNotifyEnabled)
 			}
 		})
+	}
+}
+
+func TestModelAnnouncementStillRequiresItsOwnSubscription(t *testing.T) {
+	on := true
+	settings := dto.UserSetting{AdminAnnouncementNotifyEnabled: &on}
+	for _, kind := range []string{AnnouncementListed, AnnouncementDelisted, AnnouncementPrice} {
+		publication := Announcement{Kind: kind, CreatedAt: 100}
+		assert.False(t, publication.Subscribed(settings), kind)
 	}
 }

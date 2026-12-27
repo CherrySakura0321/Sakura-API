@@ -29,7 +29,10 @@ export function AnnouncementPagination(props: {
   const { t } = useTranslation()
   if (!props.hasNewer && !props.hasOlder) return null
   return (
-    <nav aria-label={t('Pagination')} className='flex justify-end gap-2'>
+    <nav
+      aria-label={t('Announcement pages')}
+      className='flex justify-end gap-2'
+    >
       <Button
         variant='outline'
         size='sm'

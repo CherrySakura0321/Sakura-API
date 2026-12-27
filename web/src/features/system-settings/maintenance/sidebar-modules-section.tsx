@@ -156,7 +156,7 @@ export function SidebarModulesSection({
       },
       announcements: {
         title: t('Announcement management'),
-        description: t('Publish announcements and review delivery progress'),
+        description: t('Write announcements and see which reminders were sent'),
       },
       setting: {
         title: t('System settings'),

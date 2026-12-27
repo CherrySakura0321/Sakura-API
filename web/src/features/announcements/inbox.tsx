@@ -84,23 +84,20 @@ export function AnnouncementInboxPage() {
               nativeButton={false}
               render={<Link to='/profile' />}
             >
-              {t('Manage notification preferences')}
+              {t('Announcement notification settings')}
             </Button>
           </header>
           {inbox.isPending && <LoadingState />}
           {inbox.isError && (
             <ErrorState
-              title={t('Could not load or save announcements')}
+              title={t('Could not load announcements')}
               onRetry={() => void inbox.refetch()}
             />
           )}
           {inbox.data && (
             <>
               {!inbox.data.items.length ? (
-                <EmptyState
-                  icon={Bell}
-                  title={t('No announcements at this time')}
-                />
+                <EmptyState icon={Bell} title={t('No announcements yet')} />
               ) : (
                 <Card className='gap-0 divide-y py-0'>
                   {inbox.data.items.map((item) => (

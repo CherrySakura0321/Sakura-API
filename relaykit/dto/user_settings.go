@@ -16,7 +16,7 @@ type UserSetting struct {
 	ModelListedNotifyEnabled         bool    `json:"model_listed_notify_enabled,omitempty"`
 	ModelDelistedNotifyEnabled       bool    `json:"model_delisted_notify_enabled,omitempty"`
 	ModelPriceNotifyEnabled          bool    `json:"model_price_notify_enabled,omitempty"`
-	AdminAnnouncementNotifyEnabled   bool    `json:"admin_announcement_notify_enabled,omitempty"`
+	AdminAnnouncementNotifyEnabled   *bool   `json:"admin_announcement_notify_enabled,omitempty"` // nil follows the announcement's default
 	ModelListedNotifySince           int64   `json:"model_listed_notify_since,omitempty"`
 	ModelDelistedNotifySince         int64   `json:"model_delisted_notify_since,omitempty"`
 	ModelPriceNotifySince            int64   `json:"model_price_notify_since,omitempty"`

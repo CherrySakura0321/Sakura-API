@@ -103,7 +103,7 @@ function ExpressionPrice(props: {
       </code>
       <p className='text-muted-foreground mt-1'>
         {props.card.task
-          ? t('USD for the stated task usage')
+          ? t('USD based on task usage')
           : t('USD per million tokens or per request')}
       </p>
       {Object.entries(props.card.usage_units ?? {}).map(([field, unit]) => (
@@ -141,7 +141,7 @@ function PriceCards(props: {
           {card.expression && (
             <ExpressionPrice card={card} modelName={props.modelName} />
           )}
-          {!card.rates && !card.expression && <p>{t('No configured price')}</p>}
+          {!card.rates && !card.expression && <p>{t('No price set')}</p>}
         </div>
       ))}
     </div>
@@ -172,7 +172,7 @@ export function AnnouncementDetails(props: {
         )}
         {item.route_group && (
           <p className='text-muted-foreground mb-3 text-sm break-words'>
-            {t('Routing group')} · {item.route_group}
+            {t('Model group')} · {item.route_group}
           </p>
         )}
         <ul className='space-y-3'>

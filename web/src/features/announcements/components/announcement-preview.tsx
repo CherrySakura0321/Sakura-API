@@ -35,7 +35,7 @@ export function AnnouncementPreview() {
     <div className='border-b px-1 py-2'>
       {inbox.isError && (
         <p className='text-muted-foreground px-2 pb-2 text-sm'>
-          {t('Could not load or save announcements')}
+          {t('Could not load announcements')}
         </p>
       )}
       {inbox.data?.items.slice(0, 3).map((item) => (

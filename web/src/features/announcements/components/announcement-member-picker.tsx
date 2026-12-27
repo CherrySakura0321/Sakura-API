@@ -95,7 +95,7 @@ export function AnnouncementMemberPicker(props: {
           props.onChange(values.map(Number))
         }}
         placeholder={t('Search members')}
-        emptyText={waiting ? t('Loading...') : t('No matching items')}
+        emptyText={waiting ? t('Loading...') : t('No matching members')}
         maxVisibleChips={4}
         disabled={props.disabled}
       />

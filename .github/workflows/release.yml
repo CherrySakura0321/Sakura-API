@@ -24,6 +24,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       publish: ${{ steps.version.outputs.publish }}
+      replace_assets: ${{ steps.release_state.outputs.replace_assets }}
     steps:
       - name: Resolve build version
         id: version
@@ -48,12 +49,22 @@ jobs:
           echo "publish=$PUBLISH_RELEASE" >> "$GITHUB_OUTPUT"
 
       - name: Check for an existing release
+        id: release_state
         if: steps.version.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG_UPDATED: ${{ github.event_name == 'push' && github.event.created == false && github.event.deleted == false && github.event.before != '0000000000000000000000000000000000000000' }}
         run: |
-          releases=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name')
-          if grep -Fxq -- "$GITHUB_REF_NAME" <<< "$releases"; then
+          state=$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"$GITHUB_REF_NAME\") | if .draft then \"draft\" elif .immutable == false then \"published\" else \"locked\" end")
+          if [[ "$state" == published && "$TAG_UPDATED" == true ]]; then
+            tagged_commit=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_REF" "$GITHUB_REF^{}" | tail -n 1 | cut -f 1)
+            if [[ "$tagged_commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::$GITHUB_REF_NAME now points to a different commit"
+              exit 1
+            fi
+            echo 'replace_assets=true' >> "$GITHUB_OUTPUT"
+          elif [[ -n "$state" ]]; then
             echo "::error::A release already exists for $GITHUB_REF_NAME"
             exit 1
           fi
@@ -183,7 +194,7 @@ jobs:
       publish: ${{ needs.prepare.outputs.publish == 'true' }}
 
   release:
-    name: Create GitHub Release draft
+    name: Prepare GitHub Release
     if: needs.prepare.outputs.publish == 'true'
     needs: [prepare, bundles, images]
     runs-on: ubuntu-latest
@@ -201,6 +212,7 @@ jobs:
         run: sha256sum --check SHA256SUMS
 
       - name: Create draft for the existing tag
+        if: needs.prepare.outputs.replace_assets != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -212,3 +224,8 @@ jobs:
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" \
             --draft --verify-tag --title "$VERSION" --generate-notes \
             "${extra_flags[@]}" dist/*
+
+      - name: Report files for the existing release
+        if: needs.prepare.outputs.replace_assets == 'true'
+        run: |
+          echo 'The current release stays online. Check the new files in the `release-bundles` artifact before replacing the downloads.' >> "$GITHUB_STEP_SUMMARY"

@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -191,19 +192,22 @@ func TestAnnouncementDeliveryRetriesOnlyConfirmedFailuresAndRechecksMembers(t *t
 	ctx := t.Context()
 	now := time.Unix(1800000000, 0)
 	clock := func() time.Time { return now }
-	enabled := dto.UserSetting{NotifyType: dto.NotifyTypeEmail, AdminAnnouncementNotifyEnabled: true}
-	declined := announcementTestUser(t, db, "declined", "default", dto.UserSetting{})
+	on, off := true, false
+	enabled := dto.UserSetting{NotifyType: dto.NotifyTypeEmail, AdminAnnouncementNotifyEnabled: &on}
+	declined := announcementTestUser(t, db, "declined", "default", enabled)
 	inactive := announcementTestUser(t, db, "inactive", "default", enabled)
 	rejected := announcementTestUser(t, db, "rejected", "default", enabled)
 	unknown := announcementTestUser(t, db, "unknown", "default", enabled)
 	joinedLate := announcementTestUser(t, db, "late", "default",
-		dto.UserSetting{AdminAnnouncementNotifyEnabled: true, AdminAnnouncementNotifySince: now.Unix() + 1})
+		dto.UserSetting{AdminAnnouncementNotifyEnabled: &on, AdminAnnouncementNotifySince: now.Unix() + 1})
 	publication, err := model.CreateManualAnnouncement(ctx, model.Announcement{
 		RequestKey: "dispatch-fixture", RequestDigest: "digest", Kind: model.AnnouncementManual, Audience: model.AnnouncementAll,
 		Title: "Planned maintenance", Body: "<script>fixture</script>", External: true, CreatedAt: now.Unix(),
 	}, nil, 5)
 	require.NoError(t, err)
 	require.NoError(t, expandAnnouncementAudience(ctx))
+	declined.SetSetting(dto.UserSetting{AdminAnnouncementNotifyEnabled: &off})
+	require.NoError(t, db.Model(&declined).Update("setting", declined.Setting).Error)
 	require.NoError(t, db.Model(&inactive).Update("status", common.UserStatusDisabled).Error)
 	calls := make(map[int]int)
 	send := func(id int, address string, _ dto.UserSetting, message dto.Notify) error {
@@ -233,6 +237,11 @@ func TestAnnouncementDeliveryRetriesOnlyConfirmedFailuresAndRechecksMembers(t *t
 		assert.Equal(t, want, row.State)
 		assert.NotContains(t, row.Reason, "fixture.invalid")
 	}
+	history, err := model.ListAnnouncementHistory(ctx, 0, 1)
+	require.NoError(t, err)
+	require.Len(t, history, 1)
+	assert.EqualValues(t, 1, history[0].FailureReasons["admin_announcements_off"])
+	assert.EqualValues(t, 1, history[0].FailureReasons["enabled_after_publication"])
 	queued, err := model.RetryAnnouncementDeliveries(ctx, publication.ID)
 	require.NoError(t, err)
 	assert.EqualValues(t, 1, queued)
@@ -245,10 +254,112 @@ func TestAnnouncementDeliveryRetriesOnlyConfirmedFailuresAndRechecksMembers(t *t
 	assert.Zero(t, queued)
 }
 
+func TestAnnouncementDeliveryDefaultsToTheMembersNotificationMethod(t *testing.T) {
+	for _, audience := range []string{model.AnnouncementMembers, model.AnnouncementAll} {
+		t.Run(audience, func(t *testing.T) {
+			db := useAnnouncementTestDB(t)
+			now := time.Unix(1800000000, 0)
+			ctx := t.Context()
+			users := []struct {
+				name, setting, address, method, reason string
+			}{
+				{name: "new", address: "new@fixture.invalid"},
+				{name: "legacy", setting: `{"language":"zh-CN","sidebar_modules":"{}","gotify_priority":5}`, address: "legacy@fixture.invalid"},
+				{name: "old-timestamp", setting: `{"admin_announcement_notify_since":1900000000}`, address: "old-timestamp@fixture.invalid"},
+				{name: "off", setting: `{"admin_announcement_notify_enabled":false}`, reason: "admin_announcements_off"},
+				{name: "gotify", setting: `{"notify_type":"gotify","gotify_url":"https://push.fixture.invalid","gotify_token":"test"}`, method: "gotify"},
+				{name: "email", setting: `{"admin_announcement_notify_enabled":true,"notify_type":"email","notification_email":"override@fixture.invalid"}`, address: "override@fixture.invalid", method: "email"},
+			}
+			members := make([]int, 0, len(users))
+			for _, tc := range users {
+				member := model.User{Username: tc.name, AffCode: tc.name, Status: common.UserStatusEnabled,
+					Email: tc.name + "@fixture.invalid", Setting: tc.setting}
+				require.NoError(t, db.Create(&member).Error)
+				members = append(members, member.Id)
+			}
+			var selected []int
+			if audience == model.AnnouncementMembers {
+				selected = members
+			}
+			publication, err := model.CreateManualAnnouncement(ctx, model.Announcement{
+				RequestKey: "default-reminder", RequestDigest: "digest", Kind: model.AnnouncementManual,
+				Audience: audience, Title: "Example", External: true, CreatedAt: now.Unix(),
+			}, selected, int64(len(users)))
+			require.NoError(t, err)
+			assert.True(t, publication.AdminNotifyByDefault)
+			sent := map[int]int{}
+			processed, err := deliverAnnouncementBatch(ctx, func() time.Time { return now }, func(id int, address string, settings dto.UserSetting, _ dto.Notify) error {
+				index := slices.Index(members, id)
+				require.NotEqual(t, -1, index)
+				tc := users[index]
+				assert.Empty(t, tc.reason)
+				assert.Equal(t, tc.address, address)
+				assert.Equal(t, tc.method, settings.NotifyType)
+				sent[id]++
+				return nil
+			})
+			require.NoError(t, err)
+			assert.Equal(t, len(users), processed)
+			for i, tc := range users {
+				var receipt model.AnnouncementRecipient
+				require.NoError(t, db.Where("announcement_id = ? AND user_id = ?", publication.ID, members[i]).Take(&receipt).Error)
+				assert.Equal(t, tc.reason, receipt.Reason)
+				if tc.reason == "" {
+					assert.Equal(t, 1, sent[members[i]], tc.name)
+					assert.Equal(t, model.DeliverySent, receipt.State)
+					assert.Zero(t, receipt.ReadAt)
+				} else {
+					assert.Zero(t, sent[members[i]], tc.name)
+					assert.Equal(t, model.DeliverySkipped, receipt.State)
+				}
+			}
+		})
+	}
+}
+
+func TestAnnouncementDeliveryDoesNotSendSiteOnlyOrReopenOldReminders(t *testing.T) {
+	db := useAnnouncementTestDB(t)
+	ctx := t.Context()
+	now := time.Unix(1800000000, 0)
+	member := announcementTestUser(t, db, "member", "default", dto.UserSetting{})
+	legacy := model.Announcement{RequestKey: "old", Kind: model.AnnouncementManual, Audience: model.AnnouncementMembers,
+		External: true, Expanded: true, CreatedAt: now.Add(-time.Hour).Unix()}
+	require.NoError(t, db.Create(&legacy).Error)
+	oldReceipt := legacy.Recipient(member.Id)
+	oldReceipt.State, oldReceipt.Reason = model.DeliverySkipped, "preference_or_access"
+	require.NoError(t, db.Create(&oldReceipt).Error)
+	legacy.RequestKey, legacy.ID = "old-pending", 0
+	require.NoError(t, db.Create(&legacy).Error)
+	pending := legacy.Recipient(member.Id)
+	require.NoError(t, db.Create(&pending).Error)
+	inApp, err := model.CreateManualAnnouncement(ctx, model.Announcement{
+		RequestKey: "site-only", RequestDigest: "digest", Kind: model.AnnouncementManual,
+		Audience: model.AnnouncementMembers, Title: "Example", CreatedAt: now.Unix(),
+	}, []int{member.Id}, 1)
+	require.NoError(t, err)
+	assert.False(t, inApp.AdminNotifyByDefault)
+	queued, err := model.RetryAnnouncementDeliveries(ctx, oldReceipt.AnnouncementID)
+	require.NoError(t, err)
+	assert.Zero(t, queued)
+	count, err := deliverAnnouncementBatch(ctx, func() time.Time { return now }, func(int, string, dto.UserSetting, dto.Notify) error {
+		t.Fatal("these announcements must stay on the site")
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, count)
+	var receipts []model.AnnouncementRecipient
+	require.NoError(t, db.Order("announcement_id").Find(&receipts).Error)
+	require.Len(t, receipts, 3)
+	assert.Equal(t, oldReceipt, receipts[0])
+	assert.Equal(t, model.DeliverySkipped, receipts[1].State)
+	assert.Equal(t, "admin_announcements_off", receipts[1].Reason)
+	assert.Equal(t, model.DeliveryInApp, receipts[2].State)
+}
+
 func TestAnnouncementDeliveryDoesNotReclaimInFlightOrInterruptedSends(t *testing.T) {
 	db := useAnnouncementTestDB(t)
 	now := time.Unix(1800000000, 0)
-	member := announcementTestUser(t, db, "recipient", "default", dto.UserSetting{AdminAnnouncementNotifyEnabled: true})
+	member := announcementTestUser(t, db, "recipient", "default", dto.UserSetting{})
 	publication, err := model.CreateManualAnnouncement(t.Context(), model.Announcement{
 		RequestKey: "concurrency-fixture", RequestDigest: "digest", Kind: model.AnnouncementManual,
 		Audience: model.AnnouncementMembers, External: true, Title: "Update",

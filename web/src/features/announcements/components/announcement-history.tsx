@@ -52,33 +52,53 @@ function audienceLabel(row: AnnouncementHistoryItem, t: TFunction): string {
   if (row.audience === 'group') {
     return `${t('Subscribers')} · ${row.viewer_group ?? ''}`
   }
-  return t('All active members')
+  return t('All enabled accounts')
 }
 
 function deliveryReason(reason: string, t: TFunction): string {
   switch (reason) {
     case 'inactive':
-      return t('Inactive account')
-    case 'preference_or_access':
-      return t('Preference or access changed')
+      return t('The recipient’s account is unavailable')
+    case 'admin_announcements_off':
+      return t('Admin announcement reminders are off')
+    case 'model_updates_off':
+      return t('The member has not subscribed to this type of model update')
+    case 'enabled_after_publication':
+      return t('Reminders were turned on after the announcement')
+    case 'member_group_changed':
+      return t('The member moved to another group')
+    case 'model_group_unavailable':
+      return t('The member can no longer use this model group')
+    case 'site_only':
+      return t('Only on the site')
     case 'no_destination':
-      return t('No notification address')
+      return t('No address for reminders')
+    case 'no_email_address':
+      return t('The member has no email address')
+    case 'no_reminder_address':
+      return t('No address for the chosen reminder method')
     case 'invalid_destination':
+      return t('Reminder address is invalid')
     case 'invalid_email':
-      return t('Invalid notification address')
+      return t('Email address is invalid')
     case 'invalid_content':
-      return t('Invalid announcement content')
+      return t('The announcement could not be read')
     case 'email_configuration':
-      return t('Email delivery is not configured')
+      return t('Email sending is not set up')
     case 'provider_rejected':
-      return t('Provider rejected delivery')
+      return t('The email or reminder service rejected the message')
     case 'interrupted':
     case 'unconfirmed':
-      return t('Delivery could not be confirmed')
+      return t('Could not confirm whether the reminder was sent')
     case 'rate_limited':
-      return t('Waiting for the notification limit')
+      return t('Too many reminders in a short time')
+    case 'account_lookup':
+      return t('Could not check the recipient’s account')
+    case 'rate_limit_unavailable':
+      return t('Could not check how many reminders were sent')
+    case 'preference_or_access':
     default:
-      return t('Delivery paused')
+      return t('Reason not recorded')
   }
 }
 
@@ -88,7 +108,9 @@ function DeliveryProgress(props: { item: AnnouncementHistoryItem }) {
   const row = props.item
   if (!row.external) {
     return (
-      <span className='text-muted-foreground text-sm'>{t('In-app only')}</span>
+      <span className='text-muted-foreground text-sm'>
+        {t('Only on the site')}
+      </span>
     )
   }
   const pending = (row.delivery.pending ?? 0) + (row.delivery.sending ?? 0)
@@ -97,13 +119,13 @@ function DeliveryProgress(props: { item: AnnouncementHistoryItem }) {
     [t('Sent'), row.delivery.sent ?? 0],
     [t('Skipped'), row.delivery.skipped ?? 0],
     [t('Failed'), row.delivery.failed ?? 0],
-    [t('Unconfirmed'), row.delivery.uncertain ?? 0],
+    [t('Send unconfirmed'), row.delivery.uncertain ?? 0],
   ] as const
   return (
     <div className='min-w-0 space-y-1.5'>
       {!row.expanded && (
         <p className='text-muted-foreground text-xs'>
-          {t('Preparing recipients')}
+          {t('Counting recipients')}
         </p>
       )}
       <div className='flex flex-wrap gap-1.5'>
@@ -151,7 +173,7 @@ export function AnnouncementHistory() {
       setRetryTarget(null)
       void client.invalidateQueries({ queryKey: announcementHistoryKey })
       toast.success(
-        t('{{amount}} deliveries queued', {
+        t('Will retry reminders ({{amount}})', {
           amount: formatNumber(queued, locale),
         })
       )
@@ -161,7 +183,7 @@ export function AnnouncementHistory() {
   if (history.isError) {
     return (
       <ErrorState
-        title={t('Could not load or save announcements')}
+        title={t('Could not load announcements')}
         onRetry={() => void history.refetch()}
       />
     )
@@ -174,7 +196,7 @@ export function AnnouncementHistory() {
       </Button>
       {row.retryable > 0 && (
         <Button size='sm' variant='outline' onClick={() => setRetryTarget(row)}>
-          {t('Retry failed deliveries')}
+          {t('Retry failed reminders')}
         </Button>
       )}
     </div>
@@ -185,7 +207,7 @@ export function AnnouncementHistory() {
       <p className='text-muted-foreground text-xs'>
         {announcementTime(row)} ·{' '}
         {row.actor_id
-          ? t('Operator ID {{amount}}', {
+          ? t('Posted by user #{{amount}}', {
               amount: formatNumber(row.actor_id, locale),
             })
           : t('Automatic')}
@@ -206,13 +228,13 @@ export function AnnouncementHistory() {
     },
     {
       id: 'audience',
-      header: t('Audience'),
+      header: t('Announcement recipients'),
       cell: audience,
       cellClassName: 'w-1/5 whitespace-normal',
     },
     {
       id: 'delivery',
-      header: t('Delivery progress'),
+      header: t('Email and other reminders'),
       cell: (row) => <DeliveryProgress item={row} />,
       cellClassName: 'whitespace-normal',
     },
@@ -220,9 +242,7 @@ export function AnnouncementHistory() {
   ]
   return (
     <div className='space-y-4'>
-      {items.length === 0 && (
-        <EmptyState title={t('No announcements at this time')} />
-      )}
+      {items.length === 0 && <EmptyState title={t('No announcements yet')} />}
       {items.length > 0 && (
         <>
           <StaticDataTable
@@ -258,8 +278,8 @@ export function AnnouncementHistory() {
           onOpenChange={(open) => {
             if (!open && !retry.isPending) setRetryTarget(null)
           }}
-          title={t('Retry failed deliveries')}
-          desc={t('Retry up to {{amount}} confirmed failures', {
+          title={t('Retry failed reminders')}
+          desc={t('Try the failed reminders again (up to {{amount}})?', {
             amount: formatNumber(retryTarget.retryable, locale),
           })}
           confirmText={t('Retry')}

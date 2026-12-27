@@ -310,6 +310,51 @@ describe('notifications a user receives', () => {
     )
   })
 
+  it('shows reminders on for old settings and saves a member turning them off', async () => {
+    const setting = {
+      language: 'en',
+      sidebar_modules: '{}',
+      gotify_priority: 5,
+    }
+    const put = mockSave(ROLE.USER, setting)
+    const onUpdate = renderNotificationTab(ROLE.USER, setting)
+    const reminders = screen.getByRole('switch', {
+      name: 'Admin announcement reminders',
+    })
+    expect(reminders).toBeChecked()
+    for (const name of [
+      'Model listings',
+      'Model delistings',
+      'Model price changes',
+    ]) {
+      expect(screen.getByRole('switch', { name })).not.toBeChecked()
+    }
+
+    fireEvent.click(reminders)
+    expect(reminders).not.toBeChecked()
+    await save(onUpdate)
+    expect(sentBody(put)).toMatchObject({
+      notify_type: 'email',
+      admin_announcement_notify_enabled: false,
+    })
+  })
+
+  it('keeps a saved off choice and lets the member turn reminders on again', async () => {
+    const setting = { admin_announcement_notify_enabled: false }
+    const put = mockSave(ROLE.USER, setting)
+    const onUpdate = renderNotificationTab(ROLE.USER, setting)
+    const reminders = screen.getByRole('switch', {
+      name: 'Admin announcement reminders',
+    })
+    expect(reminders).not.toBeChecked()
+
+    fireEvent.click(reminders)
+    await save(onUpdate)
+    expect(sentBody(put)).toMatchObject({
+      admin_announcement_notify_enabled: true,
+    })
+  })
+
   it('an empty threshold shows the site default and saves as the site default', async () => {
     const put = mockSave(ROLE.USER, { notify_type: 'email' })
     const onUpdate = renderNotificationTab(ROLE.USER, { notify_type: 'email' })

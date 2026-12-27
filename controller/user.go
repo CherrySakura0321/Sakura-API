@@ -1463,7 +1463,15 @@ func UpdateUserSetting(c *gin.Context) {
 	setAnnouncementPreference(req.ModelListedNotifyEnabled, &settings.ModelListedNotifyEnabled, &settings.ModelListedNotifySince)
 	setAnnouncementPreference(req.ModelDelistedNotifyEnabled, &settings.ModelDelistedNotifyEnabled, &settings.ModelDelistedNotifySince)
 	setAnnouncementPreference(req.ModelPriceNotifyEnabled, &settings.ModelPriceNotifyEnabled, &settings.ModelPriceNotifySince)
-	setAnnouncementPreference(req.AdminAnnouncementNotifyEnabled, &settings.AdminAnnouncementNotifyEnabled, &settings.AdminAnnouncementNotifySince)
+	if enabled := req.AdminAnnouncementNotifyEnabled; enabled != nil {
+		previous := settings.AdminAnnouncementNotifyEnabled
+		if !*enabled {
+			settings.AdminAnnouncementNotifySince = 0
+		} else if previous == nil || !*previous {
+			settings.AdminAnnouncementNotifySince = common.GetTimestamp()
+		}
+		settings.AdminAnnouncementNotifyEnabled = enabled
+	}
 	if user.Role >= common.RoleAdminUser {
 		if req.UpstreamModelUpdateNotifyEnabled != nil {
 			settings.UpstreamModelUpdateNotifyEnabled = *req.UpstreamModelUpdateNotifyEnabled

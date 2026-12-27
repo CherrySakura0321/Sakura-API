@@ -175,10 +175,10 @@ export function AnnouncementComposer(props: { onPublished: () => void }) {
               name='audience'
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>{t('Audience')}</FormLabel>
+                  <FormLabel>{t('Announcement recipients')}</FormLabel>
                   <FormControl>
                     <ToggleGroup
-                      aria-label={t('Audience')}
+                      aria-label={t('Announcement recipients')}
                       value={[field.value]}
                       onValueChange={(values) => {
                         const next = values.find(
@@ -194,7 +194,7 @@ export function AnnouncementComposer(props: { onPublished: () => void }) {
                       className='flex-wrap gap-2'
                     >
                       <ToggleGroupItem value='all'>
-                        {t('All active members')}
+                        {t('All enabled accounts')}
                       </ToggleGroupItem>
                       <ToggleGroupItem value='members'>
                         {t('Selected members')}
@@ -219,7 +219,7 @@ export function AnnouncementComposer(props: { onPublished: () => void }) {
                       />
                     </FormControl>
                     <FormDescription>
-                      {t('{{amount}} selected', {
+                      {t('{{amount}} selected (up to 100)', {
                         amount: formatNumber(memberIDs.length, locale),
                       })}
                     </FormDescription>
@@ -234,10 +234,12 @@ export function AnnouncementComposer(props: { onPublished: () => void }) {
               render={({ field }) => (
                 <FormItem className='flex items-start justify-between gap-4 rounded-lg border p-3'>
                   <div className='min-w-0 space-y-1.5'>
-                    <FormLabel>{t('Send an external copy')}</FormLabel>
+                    <FormLabel>
+                      {t('Also send emails or other reminders')}
+                    </FormLabel>
                     <FormDescription>
                       {t(
-                        'Only members who enabled admin notifications receive an external copy'
+                        'Use the method each member chose, unless they turned reminders off.'
                       )}
                     </FormDescription>
                   </div>
@@ -273,17 +275,17 @@ export function AnnouncementComposer(props: { onPublished: () => void }) {
             <div className='space-y-1'>
               <p>
                 {confirmation.draft.audience === 'all'
-                  ? t('All active members')
+                  ? t('All enabled accounts')
                   : t('Selected members')}{' '}
                 ·{' '}
-                {t('{{amount}} recipients', {
+                {t('Site recipients ({{amount}})', {
                   amount: formatNumber(confirmation.count, locale),
                 })}
               </p>
               <p>
                 {confirmation.draft.external
-                  ? t('In-app and external delivery')
-                  : t('In-app only')}
+                  ? t('On the site, plus email or other reminders')
+                  : t('Only on the site')}
               </p>
             </div>
           }
