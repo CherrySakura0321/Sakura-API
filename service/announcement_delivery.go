@@ -327,19 +327,19 @@ func renderAnnouncement(publication model.Announcement, settings dto.UserSetting
 		}
 		switch publication.Kind {
 		case model.AnnouncementListed:
-			title = i18n.Translate(lang, "announcement.models_listed")
+			title = i18n.Translate(lang, i18n.MsgAnnouncementModelsListed)
 		case model.AnnouncementDelisted:
-			title = i18n.Translate(lang, "announcement.models_delisted")
+			title = i18n.Translate(lang, i18n.MsgAnnouncementModelsDelisted)
 		case model.AnnouncementPrice:
-			title = i18n.Translate(lang, "announcement.prices_changed")
+			title = i18n.Translate(lang, i18n.MsgAnnouncementPricesChanged)
 		}
 		var lines []string
 		var size int
 		for _, change := range changes {
 			line := change.Model
 			if publication.Kind == model.AnnouncementPrice {
-				line += "\n" + i18n.Translate(lang, "announcement.before") + " " + renderAnnouncementPrices(change.Before, lang) +
-					"\n" + i18n.Translate(lang, "announcement.after") + " " + renderAnnouncementPrices(change.After, lang)
+				line += "\n" + i18n.Translate(lang, i18n.MsgAnnouncementBefore) + " " + renderAnnouncementPrices(change.Before, lang) +
+					"\n" + i18n.Translate(lang, i18n.MsgAnnouncementAfter) + " " + renderAnnouncementPrices(change.After, lang)
 			}
 			lines = append(lines, line)
 			size += len(line)
@@ -347,14 +347,14 @@ func renderAnnouncement(publication model.Announcement, settings dto.UserSetting
 				break
 			}
 		}
-		body = i18n.Translate(lang, "announcement.routing_group") + " " + publication.RouteGroup + "\n\n" + strings.Join(lines, "\n\n")
+		body = i18n.Translate(lang, i18n.MsgAnnouncementRoutingGroup) + " " + publication.RouteGroup + "\n\n" + strings.Join(lines, "\n\n")
 		if len(lines) != len(changes) {
-			body += "\n\n" + i18n.Translate(lang, "announcement.all_changes")
+			body += "\n\n" + i18n.Translate(lang, i18n.MsgAnnouncementAllChanges)
 		}
 	}
-	body += "\n\n" + i18n.Translate(lang, "announcement.published") + " " + time.Unix(publication.CreatedAt, 0).UTC().Format(time.RFC3339)
-	inboxLabel := i18n.Translate(lang, "announcement.inbox")
-	preferencesLabel := i18n.Translate(lang, "announcement.preferences")
+	body += "\n\n" + i18n.Translate(lang, i18n.MsgAnnouncementPublished) + " " + time.Unix(publication.CreatedAt, 0).UTC().Format(time.RFC3339)
+	inboxLabel := i18n.Translate(lang, i18n.MsgAnnouncementInbox)
+	preferencesLabel := i18n.Translate(lang, i18n.MsgAnnouncementPreferences)
 	if settings.NotifyType == "" || settings.NotifyType == dto.NotifyTypeEmail {
 		body = strings.ReplaceAll(html.EscapeString(body), "\n", "<br>\n")
 		for _, link := range [][2]string{{inboxLabel, announcementLink("announcements")}, {preferencesLabel, announcementLink("profile")}} {
@@ -382,9 +382,9 @@ func renderAnnouncementPrices(cards []model.AnnouncementPriceCard, lang string) 
 			values = append(values, fmt.Sprintf("%s %s %s", text, rate.Amount, rate.Unit))
 		}
 		if card.Expression != "" {
-			unit := i18n.Translate(lang, "announcement.expression_unit")
+			unit := i18n.Translate(lang, i18n.MsgAnnouncementExpressionUnit)
 			if card.Task {
-				unit = i18n.Translate(lang, "announcement.task_expression_unit")
+				unit = i18n.Translate(lang, i18n.MsgAnnouncementTaskExpressionUnit)
 			}
 			values = append(values, fmt.Sprintf("%s (%s) × %s", card.Expression, unit, card.Multiplier))
 			for _, field := range slices.Sorted(maps.Keys(card.UsageUnits)) {
@@ -392,7 +392,7 @@ func renderAnnouncementPrices(cards []model.AnnouncementPriceCard, lang string) 
 			}
 		}
 		if len(values) == 0 {
-			values = append(values, i18n.Translate(lang, "announcement.unpriced"))
+			values = append(values, i18n.Translate(lang, i18n.MsgAnnouncementUnpriced))
 		}
 		part := strings.Join(values, " · ")
 		if card.Variant != "" {

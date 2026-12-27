@@ -132,7 +132,9 @@ it('searches only the selected user group and lists all users again after the fi
   await user.click(getGroupFilterTrigger())
   await user.click(await screen.findByRole('option', { name: /^premium/ }))
 
-  await waitFor(() => expect(get).toHaveBeenLastCalledWith(premiumSearchUrl))
+  await waitFor(() =>
+    expect(get).toHaveBeenLastCalledWith(premiumSearchUrl, undefined)
+  )
   expect(router.state.location.search).toMatchObject({ group: ['premium'] })
   expect(getGroupFilterTrigger()).toHaveTextContent('premium')
 
@@ -162,7 +164,8 @@ it('shows and searches a user group named like a translated unit key verbatim', 
 
   await waitFor(() =>
     expect(get).toHaveBeenLastCalledWith(
-      '/api/user/search?keyword=&group=image&p=1&page_size=20'
+      '/api/user/search?keyword=&group=image&p=1&page_size=20',
+      undefined
     )
   )
   expect(getGroupFilterTrigger()).toHaveTextContent('image')
@@ -172,7 +175,7 @@ it('shows and searches a user group named like a translated unit key verbatim', 
 it('restores the user group filter from the page URL on load', async () => {
   const { get } = await renderUsers('/users/?group=%5B%22premium%22%5D')
 
-  expect(get).toHaveBeenCalledWith(premiumSearchUrl)
+  expect(get).toHaveBeenCalledWith(premiumSearchUrl, undefined)
   expect(get).not.toHaveBeenCalledWith('/api/user/', expect.anything())
   expect(getGroupFilterTrigger()).toHaveTextContent('premium')
 })

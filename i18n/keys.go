@@ -101,6 +101,37 @@ const (
 	MsgNotifyQuotaLowEmail             = "notify.quota_low_email"
 )
 
+// Announcements sent in the recipient's saved language.
+const (
+	MsgAnnouncementModelsListed       = "announcement.models_listed"
+	MsgAnnouncementModelsDelisted     = "announcement.models_delisted"
+	MsgAnnouncementPricesChanged      = "announcement.prices_changed"
+	MsgAnnouncementBefore             = "announcement.before"
+	MsgAnnouncementAfter              = "announcement.after"
+	MsgAnnouncementRoutingGroup       = "announcement.routing_group"
+	MsgAnnouncementAllChanges         = "announcement.all_changes"
+	MsgAnnouncementPublished          = "announcement.published"
+	MsgAnnouncementInbox              = "announcement.inbox"
+	MsgAnnouncementPreferences        = "announcement.preferences"
+	MsgAnnouncementExpressionUnit     = "announcement.expression_unit"
+	MsgAnnouncementTaskExpressionUnit = "announcement.task_expression_unit"
+	MsgAnnouncementUnpriced           = "announcement.unpriced"
+)
+
+// The announcement renderer derives these keys from the persisted rate labels.
+const (
+	MsgAnnouncementRateBasePrice            = "announcement.rate_base_price"
+	MsgAnnouncementRateInput                = "announcement.rate_input"
+	MsgAnnouncementRateOutput               = "announcement.rate_output"
+	MsgAnnouncementRateCacheRead            = "announcement.rate_cache_read"
+	MsgAnnouncementRateCacheWrite           = "announcement.rate_cache_write"
+	MsgAnnouncementRateOneHourCacheWrite    = "announcement.rate_1-hour_cache_write"
+	MsgAnnouncementRateTwelveHourCacheWrite = "announcement.rate_12-hour_cache_write"
+	MsgAnnouncementRateImageInput           = "announcement.rate_image_input"
+	MsgAnnouncementRateAudioInput           = "announcement.rate_audio_input"
+	MsgAnnouncementRateAudioOutput          = "announcement.rate_audio_output"
+)
+
 // Channel notices sent to administrators who receive them and to model update
 // watchers
 const (
