@@ -106,7 +106,12 @@ function SubscriptionStatusBadge(props: {
 }
 
 export function UserSubscriptionsDialog(props: Props) {
+  return <UserSubscriptionSheet key={props.user?.id} {...props} />
+}
+
+function UserSubscriptionSheet(props: Props) {
   const { t } = useTranslation()
+  const userId = props.user?.id
   const [loading, setLoading] = useState(false)
   const [creating, setCreating] = useState(false)
   const [plans, setPlans] = useState<PlanRecord[]>([])
@@ -132,12 +137,12 @@ export function UserSubscriptionsDialog(props: Props) {
   }, [plans])
 
   const loadData = useCallback(async () => {
-    if (!props.user?.id) return
+    if (!userId) return
     setLoading(true)
     try {
       const [plansRes, subsRes] = await Promise.all([
         getAdminPlans(),
-        getUserSubscriptions(props.user.id),
+        getUserSubscriptions(userId),
       ])
       if (plansRes.success) {
         setPlans(plansRes.data || [])
@@ -154,14 +159,14 @@ export function UserSubscriptionsDialog(props: Props) {
     } finally {
       setLoading(false)
     }
-  }, [props.user?.id, t])
+  }, [userId, t])
 
   useEffect(() => {
-    if (props.open && props.user?.id) {
-      setSelectedPlanId('')
-      loadData()
+    if (props.open && userId) {
+      const timer = setTimeout(() => void loadData(), 0)
+      return () => clearTimeout(timer)
     }
-  }, [props.open, props.user?.id, loadData])
+  }, [props.open, userId, loadData])
 
   const handleCreate = async () => {
     if (!props.user?.id || !selectedPlanId) {
@@ -246,7 +251,13 @@ export function UserSubscriptionsDialog(props: Props) {
 
   return (
     <>
-      <Sheet open={props.open} onOpenChange={props.onOpenChange}>
+      <Sheet
+        open={props.open}
+        onOpenChange={(open) => {
+          if (!open) setSelectedPlanId('')
+          props.onOpenChange(open)
+        }}
+      >
         <SheetContent className={sideDrawerContentClassName('sm:max-w-6xl')}>
           <SheetHeader className={sideDrawerHeaderClassName()}>
             <SheetTitle>{t('User Subscription Management')}</SheetTitle>
@@ -306,7 +317,10 @@ export function UserSubscriptionsDialog(props: Props) {
                           {planMap.get(sub.plan_id)?.title || `#${sub.plan_id}`}
                         </div>
                         <div className='text-muted-foreground text-sm'>
-                          {t('Source')}: {sub.source || '-'}
+                          {t('Source')}:{' '}
+                          {sub.source === 'lottery'
+                            ? t('Holiday draw')
+                            : sub.source || '-'}
                         </div>
                       </div>
                     )

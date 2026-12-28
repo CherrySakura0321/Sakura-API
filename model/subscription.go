@@ -463,7 +463,7 @@ func checkSubscriptionPurchaseEligibilityTx(tx *gorm.DB, userId int, plan *Subsc
 	if plan.MaxPurchasePerUser > 0 {
 		var count int64
 		if err := tx.Model(&UserSubscription{}).
-			Where("user_id = ? AND plan_id = ?", userId, plan.Id).
+			Where("user_id = ? AND plan_id = ? AND (source IS NULL OR source <> ?)", userId, plan.Id, SubscriptionSourceLottery).
 			Count(&count).Error; err != nil {
 			return err
 		}
@@ -471,6 +471,10 @@ func checkSubscriptionPurchaseEligibilityTx(tx *gorm.DB, userId int, plan *Subsc
 			return common.NewMessage("Purchase limit for this plan has been reached")
 		}
 	}
+	return checkSubscriptionHoldingLimitTx(tx, userId, plan)
+}
+
+func checkSubscriptionHoldingLimitTx(tx *gorm.DB, userId int, plan *SubscriptionPlan) error {
 	if plan.LimitOnePerCycle {
 		var existing UserSubscription
 		// Use a current (locking) read: under MySQL REPEATABLE READ the plan
@@ -556,7 +560,11 @@ func CreateUserSubscriptionFromPlanTx(tx *gorm.DB, userId int, plan *Subscriptio
 	if userId <= 0 {
 		return nil, errors.New("invalid user id")
 	}
-	if err := checkSubscriptionPurchaseEligibilityTx(tx, userId, plan); err != nil {
+	checkEligibility := checkSubscriptionPurchaseEligibilityTx
+	if source == SubscriptionSourceLottery {
+		checkEligibility = checkSubscriptionHoldingLimitTx
+	}
+	if err := checkEligibility(tx, userId, plan); err != nil {
 		return nil, err
 	}
 	nowUnix := getDBTimestamp(tx)
