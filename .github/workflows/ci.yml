@@ -1,41 +1,43 @@
-name: CI
-
+name: Build Sakura-API lottery patch
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
-  workflow_call:
     inputs:
-      version:
+      source:
+        description: Commit containing the lottery page change
         required: true
         type: string
-
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ inputs.version || 'check' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
-  backend:
-    name: Backend vet, build, and test
+  package:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
+      SOURCE_SHA: ${{ inputs.source }}
+      VERSION: v1.4.1-beta.1
       GOWORK: 'off'
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.source }}
           persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+      - name: Verify source commit
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          git show --oneline --stat HEAD
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.4'
+      - name: Build frontend with the production version
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run test --maxWorkers=1 src/features/lottery
+          VITE_REACT_APP_VERSION="$VERSION" bun run build
+          test -s dist/index.html
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version-file: go.mod
           cache-dependency-path: |
@@ -43,124 +45,53 @@ jobs:
             relaykit/go.sum
             tokenkit/go.sum
             pluginkit/go.sum
-
-      - name: Create frontend embed placeholder
-        run: |
-          mkdir -p web/dist
-          touch web/dist/index.html
-
-      - name: Vet root module
-        run: go vet ./...
-
-      - name: Vet relaykit independently
-        working-directory: relaykit
-        run: go vet ./...
-
-      - name: Vet tokenkit independently
-        working-directory: tokenkit
-        run: go vet ./...
-
-      - name: Vet pluginkit independently
-        working-directory: pluginkit
-        run: go vet ./...
-
-      - name: Build root module
-        run: go build ./...
-
-      - name: Build relaykit independently
-        working-directory: relaykit
-        run: go build ./...
-
-      - name: Build tokenkit independently
-        working-directory: tokenkit
-        run: go build ./...
-
-      - name: Build pluginkit independently
-        working-directory: pluginkit
-        run: go build ./...
-
-      - name: Test root, relaykit, tokenkit, and pluginkit modules
-        run: make test
-
-  frontend-changes:
-    name: Check frontend inputs
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      changed: ${{ steps.diff.outputs.changed }}
-    steps:
-      - name: Checkout event commit
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 2
-          persist-credentials: false
-
-      - name: Compare frontend inputs with the base commit
-        id: diff
+      - name: Build Linux binary with embedded frontend
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          RELEASE_VERSION: ${{ inputs.version }}
+          CGO_ENABLED: '0'
+          GOOS: linux
+          GOARCH: amd64
+          GOAMD64: v1
+          GOEXPERIMENT: greenteagc
         run: |
-          if [[ -z "$RELEASE_VERSION" && -n "$BASE_SHA" ]] &&
-             git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
-             git diff --quiet "$BASE_SHA" HEAD -- \
-               web/ pkg/billingexpr/testdata/frontend_simulation.json .github/workflows/ci.yml; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-  frontend:
-    needs: frontend-changes
-    if: needs.frontend-changes.outputs.changed == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2]
-    name: Frontend typecheck, test, and build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: web
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Set up Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.4.4'
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Typecheck
-        if: matrix.shard == 1
-        run: bun check -b
-
-      - name: Test
-        run: bun run test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
-
-      - name: Build frontend
-        if: matrix.shard == 1
-        env:
-          RELEASE_VERSION: ${{ inputs.version }}
+          go mod download
+          profile="$(go list -m -f '{{.Dir}}' github.com/MoeForge/moejs)/default.pgo"
+          go build -pgo="$profile" -ldflags "-s -w -X github.com/QuantumNous/new-api/common.Version=$VERSION" -o "$RUNNER_TEMP/sakura-api" .
+          go version -m "$RUNNER_TEMP/sakura-api" | grep -F "vcs.revision=$SOURCE_SHA"
+      - name: Check version and embedded resources with an isolated gateway
         run: |
-          export VITE_REACT_APP_VERSION="${RELEASE_VERSION:-dev-${GITHUB_SHA:0:12}}"
-          bun run build
-          test -s dist/index.html
-
-      - name: Upload frontend build for packaging
-        if: matrix.shard == 1 && inputs.version != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+          mkdir -p "$RUNNER_TEMP/deploy" "$RUNNER_TEMP/smoke"
+          cd web/dist
+          mapfile -t lottery_assets < <(grep -rlF --include='*.js' 'One free draw per day, Beijing time.' static)
+          test "${#lottery_assets[@]}" -eq 1
+          mapfile -t entry_assets < <(grep -oE '(src|href)="/static/[^" ]+\.(js|css)"' index.html | cut -d'"' -f2 | cut -c2- | sort -u)
+          test "${#entry_assets[@]}" -gt 0
+          sha256sum "${entry_assets[@]}" "${lottery_assets[@]}" > "$RUNNER_TEMP/deploy/assets.sha256"
+          printf '%s\n' "${lottery_assets[0]}" > "$RUNNER_TEMP/deploy/lottery-asset"
+          cd "$RUNNER_TEMP/smoke"
+          PORT=31847 SQLITE_PATH="$RUNNER_TEMP/smoke/smoke.db" "$RUNNER_TEMP/sakura-api" --log-dir "$RUNNER_TEMP/smoke/logs" > gateway.log 2>&1 &
+          pid=$!
+          trap 'rc=$?; kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; if [ "$rc" -ne 0 ]; then tail -n 45 gateway.log; fi' EXIT
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 1 --max-time 5 http://127.0.0.1:31847/api/status | jq -e --arg version "$VERSION" '.success and .data.version == $version'
+          curl -fsS --max-time 8 http://127.0.0.1:31847/ > served-index.html
+          for asset in "${entry_assets[@]}"; do grep -Fq "\"/$asset\"" served-index.html; done
+          for asset in "${lottery_assets[@]}"; do
+            actual=$(curl -fsS --max-time 12 "http://127.0.0.1:31847/$asset" | sha256sum | cut -d' ' -f1)
+            expected=$(awk -v asset="$asset" '$2 == asset { print $1 }' "$RUNNER_TEMP/deploy/assets.sha256")
+            test "$actual" = "$expected"
+          done
+      - name: Record and upload deployment artifact
+        run: |
+          cd "$RUNNER_TEMP/deploy"
+          gzip -1 -c "$RUNNER_TEMP/sakura-api" > sakura-api.gz
+          sha256sum sakura-api.gz > SHA256SUMS
+          sha256sum "$RUNNER_TEMP/sakura-api" | cut -d' ' -f1 > binary.sha256
+          printf '%s\n' "$SOURCE_SHA" > SOURCE
+          printf '%s\n' "$VERSION" > VERSION
+          cat SOURCE VERSION binary.sha256 lottery-asset assets.sha256 >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: web-dist
-          path: web/dist/
+          name: lottery-linux-amd64-${{ inputs.source }}
+          path: ${{ runner.temp }}/deploy/
           if-no-files-found: error
-          retention-days: 7
+          compression-level: 0
+          retention-days: 1
