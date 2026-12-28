@@ -61,7 +61,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/deploy" "$RUNNER_TEMP/smoke"
           cd web/dist
-          mapfile -t lottery_assets < <(grep -rlF --include='*.js' 'One free draw per day, Beijing time.' static)
+          mapfile -t lottery_assets < <(grep -rlF --include='*.js' '("One free draw per day, Beijing time.")' static)
           test "${#lottery_assets[@]}" -eq 1
           mapfile -t entry_assets < <(grep -oE '(src|href)="/static/[^" ]+\.(js|css)"' index.html | cut -d'"' -f2 | cut -c2- | sort -u)
           test "${#entry_assets[@]}" -gt 0
