@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -7,6 +8,8 @@ import {
   waitFor,
 } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { SidebarProvider } from '@/components/ui/sidebar'
 
 import { drawLottery, getLottery } from '../api'
 import { LotteryDrawEntry } from '../draw'
@@ -51,13 +54,15 @@ const preview: Preview = {
   offers: [offer],
 }
 
-function renderEntry() {
+function renderEntry(sidebar = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(
     <QueryClientProvider client={client}>
-      <LotteryDrawEntry />
+      <SidebarProvider>
+        <LotteryDrawEntry sidebar={sidebar} />
+      </SidebarProvider>
     </QueryClientProvider>
   )
   return client
@@ -65,10 +70,35 @@ function renderEntry() {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   vi.clearAllMocks()
 })
 
 describe('holiday draw', () => {
+  it('opens the wheel from the sidebar without spending a draw', async () => {
+    vi.mocked(getLottery).mockResolvedValue(preview)
+    renderEntry(true)
+    fireEvent.click(await screen.findByRole('button', { name: 'Holiday draw' }))
+    expect(
+      await screen.findByRole('button', { name: 'Draw now' })
+    ).toBeEnabled()
+    expect(screen.getByText(offer.name)).toBeInTheDocument()
+    expect(drawLottery).not.toHaveBeenCalled()
+  })
+
+  it('removes the sidebar entry at closing time without a page reload', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date((preview.closes_at - 3) * 1000))
+    vi.mocked(getLottery)
+      .mockResolvedValueOnce(preview)
+      .mockResolvedValue({ ...preview, open: false, can_draw: false })
+    renderEntry(true)
+    await act(() => vi.advanceTimersByTimeAsync(100))
+    expect(screen.getByRole('button', { name: 'Holiday draw' })).toBeVisible()
+    await act(() => vi.advanceTimersByTimeAsync(3000))
+    expect(screen.queryByRole('button', { name: 'Holiday draw' })).toBeNull()
+  })
+
   it('shows the result returned by the server and does not issue another draw', async () => {
     const result: Draw = {
       id: 7,
