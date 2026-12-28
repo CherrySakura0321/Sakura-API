@@ -93,7 +93,9 @@ start_and_stop() {
     postgres) dsn="postgres://postgres:lottery-fixture@$postgres_address/$database?sslmode=disable" ;;
     mysql) dsn="root:lottery-fixture@tcp($mysql_address)/$database?parseTime=true" ;;
   esac
-  SQL_DSN="$dsn" LOG_SQL_DSN= REDIS_CONN_STRING= SQLITE_PATH="$scratch/$database.sqlite" HOST=127.0.0.1 PORT="$port" \
+  printf '%s/%s: starting %s\n' "$dialect" "$database" "$expected"
+  # The packaging job's VERSION would override the version embedded in the old binary.
+  env -u VERSION SQL_DSN="$dsn" LOG_SQL_DSN= REDIS_CONN_STRING= SQLITE_PATH="$scratch/$database.sqlite" HOST=127.0.0.1 PORT="$port" \
     "$binary" --log-dir "$scratch/logs" >"$scratch/gateway.log" 2>&1 &
   gateway_pid=$!
   if ! curl -fsS --retry 20 --retry-all-errors --retry-delay 1 --max-time 3 \
@@ -126,7 +128,7 @@ check_indexes() {
 
 check_preserved() {
   expect_sql 1337 "select quota from users where id = 42 and username = 'migration-user'"
-  expect_sql 1 "select count(*) from subscription_plans where id = 42 and title = 'Migration plan'"
+  expect_sql 1 "select count(*) from subscription_plans where id = 42 and title = 'Migration plan' and price_amount = 1"
   expect_sql 27 "select amount_used from user_subscriptions where id = 42 and user_id = 42 and plan_id = 42 and source = 'order'"
 }
 
@@ -142,7 +144,7 @@ for dialect in sqlite mysql postgres; do
   database=lottery_upgrade
   start_and_stop "$scratch/stable" "$previous_version"
   sql "insert into users (id,username,password,aff_code,quota) values (42,'migration-user','','migration',1337)"
-  sql "insert into subscription_plans (id,title) values (42,'Migration plan')"
+  sql "insert into subscription_plans (id,title,price_amount) values (42,'Migration plan',1)"
   sql "insert into user_subscriptions (id,user_id,plan_id,source,status,amount_used) values (42,42,42,'order','cancelled',27)"
   start_and_stop "$candidate" "$version"
   check_closed
