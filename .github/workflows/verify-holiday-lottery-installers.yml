@@ -1,0 +1,101 @@
+name: Verify holiday draw Beta installers
+
+on:
+  push:
+    branches: [verify/holiday-lottery-v1.4.1-beta.1-installers]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    name: Verify ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-latest
+            archive: sakura-api-v1.4.1-beta.1-linux-amd64.tar.gz
+            sha256: ad4017910a3c74fef39f1b8e0f8a9712f7772877582514709ef61c84474ac9ef
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+            archive: sakura-api-v1.4.1-beta.1-linux-arm64.tar.gz
+            sha256: 8b2037e3c7cbe594deb97e04d1906021bd7e2ebd4cbc9f0e90787ab47359e2ff
+          - target: darwin-arm64
+            runner: macos-15
+            archive: sakura-api-v1.4.1-beta.1-darwin-arm64.tar.gz
+            sha256: f4c03b9c261dca8092e419197d0dba44ff3b3a0fbd53f67aadf50c8754d2aef6
+          - target: windows-amd64
+            runner: windows-latest
+            archive: sakura-api-v1.4.1-beta.1-windows-amd64.zip
+            sha256: ababbfea3e091e815bdda20507a8d7f7acded00a915cb6806d751691a6a27cd5
+    env:
+      GOWORK: 'off'
+      EXPECTED_VERSION: v1.4.1-beta.1
+      TARGET: ${{ matrix.target }}
+      ARCHIVE: ${{ matrix.archive }}
+      EXPECTED_SHA256: ${{ matrix.sha256 }}
+    steps:
+      - name: Download archive from the release build
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52213969360
+          name: binary-${{ matrix.target }}
+          path: ${{ runner.temp }}/sakura-release
+
+      - name: Verify the release checksum and run the native executable
+        shell: bash
+        working-directory: ${{ runner.temp }}/sakura-release
+        run: |
+          set -euo pipefail
+          checksum=$(openssl dgst -sha256 "$ARCHIVE" | awk '{print $NF}')
+          test "$checksum" = "$EXPECTED_SHA256"
+          mkdir unpacked
+          if [[ "$TARGET" == windows-amd64 ]]; then
+            pwsh -NoProfile -NonInteractive -Command 'Expand-Archive -LiteralPath $env:ARCHIVE -DestinationPath unpacked -ErrorAction Stop'
+            binary=./unpacked/sakura-api.exe
+          else
+            tar -xzf "$ARCHIVE" -C unpacked
+            binary=./unpacked/sakura-api
+          fi
+          for license in LICENSE NOTICE THIRD-PARTY-LICENSES.md; do
+            test -s "unpacked/$license"
+          done
+          version=$(env -u VERSION "$binary" --version | tr -d '\r')
+          printf '%s: %s on %s, SHA256 %s\n' "$TARGET" "$version" "$(uname -m)" "$checksum"
+          test "$version" = "$EXPECTED_VERSION"
+          printf '%s: %s on %s, SHA256 %s\n' "$TARGET" "$version" "$(uname -m)" "$checksum" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check out the exact release source for the migration fixture
+        if: matrix.target == 'linux-amd64'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: 97196038fe0b199a6bc295d13e202968dd2c0539
+          persist-credentials: false
+
+      - name: Set up Go for the migration fixture
+        if: matrix.target == 'linux-amd64'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            relaykit/go.sum
+            tokenkit/go.sum
+            pluginkit/go.sum
+
+      - name: Verify SQLite, MySQL and PostgreSQL fresh startup, upgrade and rollback
+        if: matrix.target == 'linux-amd64'
+        timeout-minutes: 12
+        shell: bash
+        env:
+          CANDIDATE: ${{ runner.temp }}/sakura-release/unpacked/sakura-api
+        run: |
+          set -euo pipefail
+          bash .github/release/check-lottery-migration.sh "$CANDIDATE" "$EXPECTED_VERSION" | tee "$RUNNER_TEMP/sakura-migration.log"
+          grep -E 'database version:|fresh startup, upgrade .* and rollback passed' "$RUNNER_TEMP/sakura-migration.log" >> "$GITHUB_STEP_SUMMARY"
