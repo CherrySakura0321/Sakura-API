@@ -61,8 +61,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/deploy" "$RUNNER_TEMP/smoke"
           cd web/dist
-          mapfile -t lottery_assets < <(grep -rlF --include='*.js' '("One free draw per day, Beijing time.")' static)
-          test "${#lottery_assets[@]}" -eq 1
+          mapfile -t lottery_assets < <(grep -rlF --include='*.js' 'sm:grid-cols-[0.85fr_1fr]' static)
+          printf 'wheel assets %s\n' "${lottery_assets[@]}"
+          test "${#lottery_assets[@]}" -ge 1
+          for asset in "${lottery_assets[@]}"; do grep -qF 'Holiday draw' "$asset"; done
           mapfile -t entry_assets < <(grep -oE '(src|href)="/static/[^" ]+\.(js|css)"' index.html | cut -d'"' -f2 | cut -c2- | sort -u)
           test "${#entry_assets[@]}" -gt 0
           sha256sum "${entry_assets[@]}" "${lottery_assets[@]}" > "$RUNNER_TEMP/deploy/assets.sha256"
