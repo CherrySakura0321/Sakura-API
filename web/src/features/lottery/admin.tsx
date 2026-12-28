@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -12,6 +12,7 @@ import { toIntlLocale } from '@/i18n/languages'
 import { formatQuotaWithCurrency } from '@/lib/currency'
 import { formatNumber } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   controlLottery,
@@ -41,7 +42,13 @@ import {
   type Version,
 } from './types'
 
-function LotteryControlPanel({ settings }: { settings: AdminSettings }) {
+function LotteryControlPanel({
+  settings,
+  openPrizePools,
+}: {
+  settings: AdminSettings
+  openPrizePools: () => void
+}) {
   const { t, i18n } = useTranslation()
   const client = useQueryClient()
   const [pool, setPool] = useState(
@@ -49,6 +56,8 @@ function LotteryControlPanel({ settings }: { settings: AdminSettings }) {
   )
   const [end, setEnd] = useState('')
   const language = currentLanguage(i18n)
+  const needsPrizePool = !settings.enabled && settings.active_version === 0
+  const prizePoolHint = useId()
   function update(next: AdminSettings) {
     client.setQueryData([...lotteryKey, 'admin'], next)
     void client.invalidateQueries({ queryKey: lotteryKey })
@@ -88,14 +97,26 @@ function LotteryControlPanel({ settings }: { settings: AdminSettings }) {
           {settings.draft && (
             <Button
               variant={settings.enabled ? 'outline' : 'default'}
-              disabled={
-                enabled.isPending ||
-                (!settings.enabled && settings.active_version === 0)
-              }
+              disabled={enabled.isPending || needsPrizePool}
+              aria-describedby={needsPrizePool ? prizePoolHint : undefined}
               onClick={() => enabled.mutate()}
             >
               {settings.enabled ? t('Turn off draws') : t('Turn on draws')}
             </Button>
+          )}
+          {settings.draft && needsPrizePool && (
+            <div className='flex basis-full flex-wrap items-center gap-x-2 gap-y-1'>
+              <p id={prizePoolHint} className='text-muted-foreground text-sm'>
+                {t('Save a prize pool before turning on the draw')}
+              </p>
+              <Button
+                variant='link'
+                className='h-auto p-0'
+                onClick={openPrizePools}
+              >
+                {t('Go to prize pools')}
+              </Button>
+            </div>
           )}
           {settings.pending_day && (
             <p className='text-muted-foreground text-sm'>
@@ -388,22 +409,37 @@ function LotteryVersions() {
 
 export function LotteryManagement() {
   const { t } = useTranslation()
+  const session = useAuthStore((state) => state.auth.session?.sid)
+  const [tab, setTab] = useState('activity')
+  const prizePoolsTab = useRef<HTMLButtonElement>(null)
   const settings = useQuery({
     queryKey: [...lotteryKey, 'admin'],
     queryFn: getAdminLottery,
   })
   const current = settings.data
+  const activeTab =
+    !current?.draft && (tab === 'settings' || tab === 'versions')
+      ? 'activity'
+      : tab
+
+  function openPrizePools() {
+    setTab('settings')
+    prizePoolsTab.current?.focus()
+  }
+
   return (
     <SectionPageLayout>
       <SectionPageLayout.Title>{t('Draw management')}</SectionPageLayout.Title>
       <SectionPageLayout.Content>
         {current && (
-          <Tabs defaultValue='activity'>
+          <Tabs value={activeTab} onValueChange={setTab}>
             <TabsList className='max-w-full flex-wrap justify-start group-data-horizontal/tabs:h-auto'>
               <TabsTrigger value='activity'>{t('Activity')}</TabsTrigger>
               <TabsTrigger value='records'>{t('Draw records')}</TabsTrigger>
               {current.draft && (
-                <TabsTrigger value='settings'>{t('Prize pools')}</TabsTrigger>
+                <TabsTrigger ref={prizePoolsTab} value='settings'>
+                  {t('Prize pools')}
+                </TabsTrigger>
               )}
               {current.draft && (
                 <TabsTrigger value='versions'>
@@ -412,16 +448,22 @@ export function LotteryManagement() {
               )}
             </TabsList>
             <TabsContent value='activity' className='mt-4'>
-              <LotteryControlPanel key={current.revision} settings={current} />
+              <LotteryControlPanel
+                key={current.revision}
+                settings={current}
+                openPrizePools={openPrizePools}
+              />
             </TabsContent>
             <TabsContent value='records' className='mt-4'>
               <LotteryAdminHistory today={current.today} />
             </TabsContent>
             {current.draft && (
-              <TabsContent value='settings' className='mt-4'>
+              <TabsContent value='settings' className='mt-4' keepMounted>
                 <LotteryConfigEditor
-                  key={current.pending_version || current.active_version}
+                  key={session}
+                  session={session}
                   config={current.draft}
+                  version={current.pending_version || current.active_version}
                   revision={current.revision}
                   startsTomorrow={current.active_version !== 0}
                 />
