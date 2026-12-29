@@ -566,6 +566,12 @@ const AUDIT_TEMPLATES: Record<string, string> = {
   'subscription.bind': 'Bound a subscription',
   'subscription.user_quota_reset':
     'Administrator reset the quota of subscription plan {{plan_title}} (ID: {{plan_id}})',
+  'lottery.settings': 'Draw settings saved',
+  'lottery.enable': 'Draws enabled',
+  'lottery.disable': 'Draws disabled',
+  'lottery.open': 'Manual draw is open',
+  'lottery.pause': 'Draw paused for today',
+  'lottery.retry': 'Retried prize delivery for draw {{draw_id}}',
   // Logs
   'log.clear': 'Cleared historical logs',
   'log.cleanup_start': 'Log cleanup task started.',

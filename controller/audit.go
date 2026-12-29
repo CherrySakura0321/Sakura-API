@@ -73,6 +73,12 @@ var auditContentTemplates = map[string]string{
 	"subscription.plan_reset":       "Reset active subscriptions for plan ${plan_id}",
 	"subscription.user_plan_reset":  "Reset active plan ${plan_id} subscriptions for user ${target_user_id}",
 	"subscription.user_quota_reset": "Administrator reset the quota of subscription plan ${plan_title} (ID: ${plan_id})",
+	"lottery.settings":              "Draw settings saved",
+	"lottery.enable":                "Draws enabled",
+	"lottery.disable":               "Draws disabled",
+	"lottery.open":                  "Manual draw is open",
+	"lottery.pause":                 "Draw paused for today",
+	"lottery.retry":                 "Retried prize delivery for draw ${draw_id}",
 }
 
 func recordPasskeyDomainAudit(c *gin.Context, change *model.PasskeyDomainChange, confirmed bool, err error) {

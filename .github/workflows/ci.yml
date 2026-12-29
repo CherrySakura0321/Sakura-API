@@ -23,7 +23,7 @@ jobs:
   backend:
     name: Backend vet, build, and test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 27
     env:
       GOWORK: 'off'
 
@@ -81,6 +81,14 @@ jobs:
 
       - name: Test root, relaykit, tokenkit, and pluginkit modules
         run: make test
+
+      - name: Verify database upgrades and rollback before tagging
+        if: github.event_name == 'workflow_dispatch' && inputs.version == ''
+        timeout-minutes: 12
+        run: |
+          version="dev-${GITHUB_SHA:0:12}"
+          CGO_ENABLED=0 go build -ldflags "-X github.com/QuantumNous/new-api/common.Version=$version" -o "$RUNNER_TEMP/sakura-api" .
+          bash .github/release/check-lottery-migration.sh "$RUNNER_TEMP/sakura-api" "$version"
 
   frontend-changes:
     name: Check frontend inputs
@@ -164,3 +172,11 @@ jobs:
           path: web/dist/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Report frontend lint, formatting and locale drift before tagging
+        if: matrix.shard == 1 && github.event_name == 'workflow_dispatch' && inputs.version == ''
+        run: |
+          bun run lint || echo "::warning::Review lint findings before tagging"
+          bun run format:check || echo "::warning::Review formatting before tagging"
+          bun run i18n:sync
+          git diff --stat -- src/i18n

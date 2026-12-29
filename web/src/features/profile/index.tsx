@@ -24,6 +24,7 @@ import {
   CardStaggerItem,
 } from '@/components/page-transition'
 import { announcementInboxKey } from '@/features/announcements/api'
+import { PersonalLotteryHistory } from '@/features/lottery/records'
 import { useStatus } from '@/hooks/use-status'
 import { useAuthStore } from '@/stores/auth-store'
 
@@ -88,6 +89,7 @@ export function Profile() {
                   />
                 )}
                 {canConfigureSidebar && <SidebarModulesCard />}
+                <PersonalLotteryHistory />
               </div>
             </div>
           </CardStaggerItem>

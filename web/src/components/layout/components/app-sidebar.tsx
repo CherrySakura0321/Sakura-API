@@ -17,6 +17,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { lazy, Suspense } from 'react'
 
 import { Sidebar, SidebarContent, SidebarRail } from '@/components/ui/sidebar'
 import { useLayout } from '@/context/layout-provider'
@@ -25,6 +26,12 @@ import { MOTION_TRANSITION, MOTION_VARIANTS } from '@/lib/motion'
 
 import { NavGroup } from './nav-group'
 import { SidebarViewHeader } from './sidebar-view-header'
+
+const LotteryDrawEntry = lazy(() =>
+  import('@/features/lottery/draw').then((module) => ({
+    default: module.LotteryDrawEntry,
+  }))
+)
 
 /**
  * Application sidebar.
@@ -64,6 +71,11 @@ export function AppSidebar() {
             transition={MOTION_TRANSITION.fast}
             className='flex flex-col'
           >
+            {!view && (
+              <Suspense fallback={null}>
+                <LotteryDrawEntry sidebar />
+              </Suspense>
+            )}
             {navGroups.map((props) => (
               <NavGroup key={props.id || props.title} {...props} />
             ))}
