@@ -105,7 +105,7 @@ jobs:
           if [[ -z "$RELEASE_VERSION" && -n "$BASE_SHA" ]] &&
              git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null &&
              git diff --quiet "$BASE_SHA" HEAD -- \
-               web/ pkg/billingexpr/testdata/frontend_simulation.json .github/workflows/ci.yml; then
+               web/ pkg/billingexpr/holiday-cn.json pkg/billingexpr/testdata/frontend_simulation.json .github/workflows/ci.yml; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
