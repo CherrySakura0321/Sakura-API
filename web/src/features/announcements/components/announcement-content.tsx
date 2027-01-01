@@ -152,6 +152,7 @@ export function AnnouncementDetails(props: {
   item: Content
   onClose: () => void
   action?: React.ReactNode
+  recipients?: React.ReactNode
 }) {
   const { t } = useTranslation()
   const item = props.item
@@ -163,10 +164,17 @@ export function AnnouncementDetails(props: {
       }}
       title={announcementTitle(item, t)}
       description={announcementTime(item)}
-      contentClassName='sm:max-w-2xl'
+      contentClassName={props.recipients ? 'sm:max-w-3xl' : 'sm:max-w-2xl'}
       contentHeight='auto'
     >
-      <ScrollArea className='max-h-[min(60vh,540px)] pr-3'>
+      <ScrollArea
+        className={
+          props.recipients
+            ? 'max-h-[68dvh] pr-3'
+            : 'max-h-[min(60vh,540px)] pr-3'
+        }
+      >
+        {props.recipients}
         {item.body && (
           <p className='text-sm break-words whitespace-pre-wrap'>{item.body}</p>
         )}

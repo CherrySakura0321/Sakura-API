@@ -47,6 +47,20 @@ export type AnnouncementContent = {
 
 export type InboxAnnouncement = AnnouncementContent & { read_at: number }
 
+export type AnnouncementIdentity = {
+  id: number
+  username: string
+  display_name: string
+}
+export type AnnouncementReceipt = {
+  user_id: number
+  member: AnnouncementIdentity | null
+  state: string
+  channel: string
+  reason: string
+  read: boolean
+}
+
 export type AnnouncementHistoryItem = AnnouncementContent & {
   audience: 'all' | 'members' | 'group'
   audience_count: number
@@ -54,6 +68,7 @@ export type AnnouncementHistoryItem = AnnouncementContent & {
   external: boolean
   expanded: boolean
   actor_id?: number
+  actor?: AnnouncementIdentity | null
   delivery: Record<string, number>
   failure_reasons: Record<string, number>
   retryable: number

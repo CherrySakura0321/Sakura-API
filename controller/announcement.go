@@ -132,7 +132,7 @@ func PublishAnnouncement(c *gin.Context) {
 		announcementError(c, err, common.NewMessage("Could not publish the announcement. Try again."))
 		return
 	}
-	if publication.External {
+	if publication.External || !publication.Expanded {
 		service.WakeAnnouncementDelivery()
 	}
 	common.ApiSuccess(c, gin.H{"id": publication.ID, "audience_count": publication.AudienceCount})
@@ -263,6 +263,30 @@ func GetAnnouncementHistory(c *gin.Context) {
 		history = append(history, historyItem{AnnouncementProgress: row, Changes: changes})
 	}
 	common.ApiSuccess(c, gin.H{"items": history, "next": next})
+}
+
+func GetAnnouncementRecipients(c *gin.Context) {
+	before, ok := announcementCursor(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	state := c.Query("state")
+	if err != nil || id <= 0 || !slices.Contains([]string{"", model.DeliveryPending, model.DeliverySending, model.DeliverySent, model.DeliverySkipped, model.DeliveryFailed, model.DeliveryUncertain, model.DeliveryInApp}, state) {
+		common.ApiErrorStatus(c, http.StatusBadRequest, common.NewMessage("Refresh the page to see announcements"))
+		return
+	}
+	rows, err := model.ListAnnouncementReceipts(c.Request.Context(), id, before, state, announcementPageSize+1)
+	if err != nil {
+		announcementError(c, err, common.NewMessage("Could not load announcements. Try again."))
+		return
+	}
+	next := 0
+	if len(rows) > announcementPageSize {
+		rows = rows[:announcementPageSize]
+		next = rows[len(rows)-1].UserID
+	}
+	common.ApiSuccess(c, gin.H{"items": rows, "next": next})
 }
 
 func RetryAnnouncement(c *gin.Context) {

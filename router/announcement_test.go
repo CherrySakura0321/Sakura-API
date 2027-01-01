@@ -83,6 +83,12 @@ func TestAnnouncementRoutesIsolateAudienceAndPreserveLegacyPublicSettings(t *tes
 	var created model.Announcement
 	require.NoError(t, model.DB.Take(&created).Error)
 	assert.Equal(t, admin.Id, created.ActorID)
+	receipts := fmt.Sprintf("%s/%d/recipients", adminPath, created.ID)
+	assert.Equal(t, http.StatusUnauthorized, request(http.MethodGet, receipts, "", "").Code)
+	assert.Equal(t, http.StatusForbidden, request(http.MethodGet, receipts, targetToken, "").Code)
+	assert.Equal(t, http.StatusBadRequest, request(http.MethodGet, receipts+"?state=bogus", adminToken, "").Code)
+	assert.Equal(t, http.StatusBadRequest, request(http.MethodGet, receipts+"?before=-1", adminToken, "").Code)
+	assert.Equal(t, http.StatusNotFound, request(http.MethodGet, adminPath+"/99999/recipients", adminToken, "").Code)
 	path := fmt.Sprintf("%s/%d/read", inboxPath, created.ID)
 	assert.Equal(t, http.StatusNotFound, request(http.MethodPut, path, otherToken, "").Code)
 	otherInbox := request(http.MethodGet, inboxPath, otherToken, "")
@@ -119,4 +125,74 @@ func TestAnnouncementRoutesIsolateAudienceAndPreserveLegacyPublicSettings(t *tes
 	assert.Contains(t, request(http.MethodGet, inboxPath, otherToken, "").Body.String(), "Member bulletin")
 	assert.NotContains(t, request(http.MethodGet, inboxPath, lateToken, "").Body.String(), "Member bulletin")
 	assert.Contains(t, request(http.MethodGet, adminPath, adminToken, "").Body.String(), "Private title")
+
+	list := func(url string) ([]model.AnnouncementReceipt, int) {
+		t.Helper()
+		res := request(http.MethodGet, url, adminToken, "")
+		require.Equal(t, http.StatusOK, res.Code, res.Body.String())
+		assert.Contains(t, res.Header().Get("Cache-Control"), "no-store")
+		for _, key := range []string{"email", "password", "setting", "access_token", "aff_code"} {
+			assert.NotContains(t, res.Body.String(), fmt.Sprintf("%q:", key))
+		}
+		var page struct {
+			Data struct {
+				Items []model.AnnouncementReceipt
+				Next  int
+			}
+		}
+		require.NoError(t, common.Unmarshal(res.Body.Bytes(), &page))
+		return page.Data.Items, page.Data.Next
+	}
+	personal, _ := list(receipts)
+	require.Len(t, personal, 1)
+	require.NotNil(t, personal[0].Member)
+	assert.Equal(t, target.Username, personal[0].Member.Username)
+	assert.True(t, personal[0].Read)
+	assert.Equal(t, model.DeliveryInApp, personal[0].State)
+	var broadcast model.Announcement
+	require.NoError(t, model.DB.Where("audience = ?", model.AnnouncementAll).Take(&broadcast).Error)
+	url := fmt.Sprintf("%s/%d/recipients", adminPath, broadcast.ID)
+	noReceipts, _ := list(url)
+	assert.Empty(t, noReceipts)
+	// A separate completed external broadcast has both historical receipts and deleted accounts.
+	broadcast = model.Announcement{RequestKey: "receipt-pages", Kind: model.AnnouncementManual, Audience: model.AnnouncementAll, External: true, Expanded: true, AudienceCount: 23, MaxUserID: 23}
+	require.NoError(t, model.DB.Create(&broadcast).Error)
+	url = fmt.Sprintf("%s/%d/recipients", adminPath, broadcast.ID)
+	rows := make([]model.AnnouncementRecipient, 0, 23)
+	for id := 1; id <= 23; id++ {
+		r := broadcast.Recipient(id)
+		r.State = model.DeliverySent
+		if id == 6 {
+			r.State = model.DeliverySkipped
+			r.Reason = "no_email_address"
+		}
+		if id == 7 {
+			r.State = model.DeliverySending
+		}
+		if id == 8 {
+			r.State = model.DeliveryPending
+		}
+		rows = append(rows, r)
+	}
+	require.NoError(t, model.DB.Create(&rows).Error)
+	page, next := list(url)
+	require.Len(t, page, 20)
+	assert.Nil(t, page[0].Member)
+	assert.Equal(t, 23, page[0].UserID)
+	assert.Empty(t, page[0].Channel)
+	assert.Equal(t, 4, next)
+	rest, last := list(url + "?before=4")
+	assert.Len(t, rest, 3)
+	assert.Zero(t, last)
+	pending, _ := list(url + "?state=pending")
+	assert.Len(t, pending, 2)
+	skipped, _ := list(url + "?state=skipped")
+	require.Len(t, skipped, 1)
+	assert.Equal(t, "no_email_address", skipped[0].Reason)
+	require.NoError(t, model.DB.Delete(&target).Error)
+	deleted, _ := list(receipts)
+	require.Len(t, deleted, 1)
+	assert.Nil(t, deleted[0].Member)
+	assert.Equal(t, target.Id, deleted[0].UserID)
+	assert.Contains(t, request(http.MethodGet, adminPath, adminToken, "").Body.String(), admin.Username)
 }

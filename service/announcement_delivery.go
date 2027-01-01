@@ -156,6 +156,7 @@ func catalogAnnouncementGroupSkipReason(announcement model.Announcement, user mo
 type announcementSender func(int, string, dto.UserSetting, dto.Notify) error
 
 type deliveryResult struct {
+	channel        string
 	state          string
 	reason         string
 	readyAt        int64
@@ -194,7 +195,7 @@ func deliverAnnouncementBatch(ctx context.Context, clock func() time.Time, send 
 			Where("announcement_id = ? AND user_id = ? AND state = ? AND ready_at = ? AND attempts = ? AND attempts < ?",
 				recipient.AnnouncementID, recipient.UserID, model.DeliveryPending, recipient.ReadyAt, recipient.Attempts, model.DeliveryMaxAttempts).
 			Updates(map[string]any{
-				"state": model.DeliverySending, "ready_at": now.Add(announcementUncertainAfter).Unix(),
+				"state": model.DeliverySending, "reason": "", "channel": "", "ready_at": now.Add(announcementUncertainAfter).Unix(),
 				"attempts": gorm.Expr("attempts + 1"),
 			})
 		if claim.Error != nil {
@@ -205,9 +206,9 @@ func deliverAnnouncementBatch(ctx context.Context, clock func() time.Time, send 
 		}
 		outcome := sendAnnouncementToMember(ctx, publication, recipient.UserID, clock(), send)
 		if outcome.restoreAttempt && recipient.Deferrals+1 >= announcementMaxDeferrals {
-			outcome = deliveryResult{state: model.DeliveryFailed, reason: outcome.reason}
+			outcome = deliveryResult{state: model.DeliveryFailed, reason: outcome.reason, channel: outcome.channel}
 		}
-		updates := map[string]any{"state": outcome.state, "reason": outcome.reason, "ready_at": outcome.readyAt}
+		updates := map[string]any{"state": outcome.state, "channel": outcome.channel, "reason": outcome.reason, "ready_at": outcome.readyAt}
 		if outcome.restoreAttempt {
 			updates["attempts"] = gorm.Expr("attempts - 1")
 			updates["deferrals"] = gorm.Expr("deferrals + 1")
@@ -227,7 +228,7 @@ func deliverAnnouncementBatch(ctx context.Context, clock func() time.Time, send 
 	return processed, nil
 }
 
-func sendAnnouncementToMember(ctx context.Context, publication model.Announcement, userID int, now time.Time, send announcementSender) deliveryResult {
+func sendAnnouncementToMember(ctx context.Context, publication model.Announcement, userID int, now time.Time, send announcementSender) (result deliveryResult) {
 	deferUntil := func(reason string, delay time.Duration) deliveryResult {
 		return deliveryResult{state: model.DeliveryPending, reason: reason, readyAt: now.Add(delay).Unix(), restoreAttempt: true}
 	}
@@ -261,6 +262,15 @@ func sendAnnouncementToMember(ctx context.Context, publication model.Announcemen
 	if publication.CreatedAt < since {
 		return deliveryResult{state: model.DeliverySkipped, reason: "enabled_after_publication"}
 	}
+	// Preserve only the method selected for this attempt, never the address.
+	defer func() {
+		switch preferences.NotifyType {
+		case "", dto.NotifyTypeEmail:
+			result.channel = dto.NotifyTypeEmail
+		case dto.NotifyTypeBark, dto.NotifyTypeWebhook, dto.NotifyTypeGotify:
+			result.channel = preferences.NotifyType
+		}
+	}()
 	email, destination := announcementDestination(preferences, user.Email)
 	if destination == "missing" {
 		reason := "no_reminder_address"

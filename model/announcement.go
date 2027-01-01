@@ -68,6 +68,7 @@ type AnnouncementRecipient struct {
 	ReadyAt        int64  `gorm:"index:idx_announcement_delivery_due,priority:2"`
 	Attempts       int
 	Deferrals      int
+	Channel        string `gorm:"size:16"`
 	Reason         string `gorm:"size:32"`
 	ReadAt         int64
 }
@@ -156,7 +157,7 @@ func CreateManualAnnouncement(ctx context.Context, publication Announcement, mem
 		}
 		publication.AudienceCount = size.Count
 		publication.MaxUserID = size.MaxID
-		publication.Expanded = !publication.External || publication.Audience == AnnouncementMembers
+		publication.Expanded = publication.Audience == AnnouncementMembers
 		// Publications already in the database keep the earlier opt-in rule.
 		publication.AdminNotifyByDefault = publication.External
 		if err := tx.Create(&publication).Error; err != nil {
@@ -267,7 +268,74 @@ func MarkAnnouncementRead(ctx context.Context, userID int, id int64, guards []st
 	}).Create(&recipient).Error
 }
 
+type AnnouncementIdentity struct {
+	ID          int    `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+}
+
+func announcementIdentities(db *gorm.DB, ids []int) (map[int]*AnnouncementIdentity, error) {
+	identities := make(map[int]*AnnouncementIdentity)
+	if len(ids) == 0 {
+		return identities, nil
+	}
+	var users []AnnouncementIdentity
+	if err := db.Model(&User{}).Select("id", "username", "display_name").Where("id IN ?", ids).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	for i := range users {
+		identities[users[i].ID] = &users[i]
+	}
+	return identities, nil
+}
+
+type AnnouncementReceipt struct {
+	UserID  int                   `json:"user_id"`
+	Member  *AnnouncementIdentity `json:"member"`
+	State   string                `json:"state"`
+	Reason  string                `json:"reason"`
+	Channel string                `json:"channel"`
+	Read    bool                  `json:"read"`
+}
+
+// Only persisted receipts are evidence. Older site-only broadcasts can have
+// just the read markers. Current membership cannot reconstruct their audience.
+func ListAnnouncementReceipts(ctx context.Context, id, before int64, state string, limit int) ([]AnnouncementReceipt, error) {
+	db := AnnouncementDB(ctx)
+	var publication Announcement
+	if err := db.Select("id").Take(&publication, id).Error; err != nil {
+		return nil, err
+	}
+	q := db.Model(&AnnouncementRecipient{}).Where("announcement_id = ?", id)
+	if before > 0 {
+		q = q.Where("user_id < ?", before)
+	}
+	if state == DeliveryPending {
+		q = q.Where("state IN ?", []string{DeliveryPending, DeliverySending})
+	} else if state != "" {
+		q = q.Where("state = ?", state)
+	}
+	var rows []AnnouncementRecipient
+	if err := q.Select("user_id", "state", "reason", "channel", "read_at").Order("user_id DESC").Limit(limit).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]int, len(rows))
+	for i, r := range rows {
+		ids[i] = r.UserID
+	}
+	users, err := announcementIdentities(db, ids)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]AnnouncementReceipt, len(rows))
+	for i, r := range rows {
+		items[i] = AnnouncementReceipt{UserID: r.UserID, Member: users[r.UserID], State: r.State, Reason: r.Reason, Channel: r.Channel, Read: r.ReadAt > 0}
+	}
+	return items, nil
+}
+
 type AnnouncementProgress struct {
+	Actor *AnnouncementIdentity `json:"actor"`
 	Announcement
 	Delivery       map[string]int64 `json:"delivery"`
 	FailureReasons map[string]int64 `json:"failure_reasons"`
@@ -288,10 +356,20 @@ func ListAnnouncementHistory(ctx context.Context, before int64, limit int) ([]An
 	if len(announcements) == 0 {
 		return items, nil
 	}
+	actors := make([]int, 0, len(announcements))
+	for _, a := range announcements {
+		if a.ActorID > 0 {
+			actors = append(actors, a.ActorID)
+		}
+	}
+	users, err := announcementIdentities(db, actors)
+	if err != nil {
+		return nil, err
+	}
 	ids := make([]int64, 0, len(announcements))
 	for i, announcement := range announcements {
 		items[i] = AnnouncementProgress{
-			Announcement: announcement, Delivery: make(map[string]int64), FailureReasons: make(map[string]int64),
+			Actor: users[announcement.ActorID], Announcement: announcement, Delivery: make(map[string]int64), FailureReasons: make(map[string]int64),
 		}
 		ids = append(ids, announcement.ID)
 	}
@@ -302,7 +380,7 @@ func ListAnnouncementHistory(ctx context.Context, before int64, limit int) ([]An
 		Total          int64
 		Retryable      int64
 	}
-	err := db.Model(&AnnouncementRecipient{}).
+	err = db.Model(&AnnouncementRecipient{}).
 		Select("announcement_id, state, reason, COUNT(*) AS total, SUM(CASE WHEN state = ? AND attempts < ? THEN 1 ELSE 0 END) AS retryable",
 			DeliveryFailed, DeliveryMaxAttempts).
 		Where("announcement_id IN ?", ids).Group("announcement_id, state, reason").Scan(&counts).Error
@@ -327,7 +405,7 @@ func ListAnnouncementHistory(ctx context.Context, before int64, limit int) ([]An
 func RetryAnnouncementDeliveries(ctx context.Context, announcementID int64) (int64, error) {
 	result := AnnouncementDB(ctx).Model(&AnnouncementRecipient{}).
 		Where("announcement_id = ? AND state = ? AND attempts < ?", announcementID, DeliveryFailed, DeliveryMaxAttempts).
-		Updates(map[string]any{"state": DeliveryPending, "ready_at": 0, "reason": "", "deferrals": 0})
+		Updates(map[string]any{"state": DeliveryPending, "ready_at": 0, "channel": "", "reason": "", "deferrals": 0})
 	return result.RowsAffected, result.Error
 }
 

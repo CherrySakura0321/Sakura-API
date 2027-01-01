@@ -24,6 +24,7 @@ import type {
   AnnouncementHistoryItem,
   AnnouncementInbox,
   AnnouncementPage,
+  AnnouncementReceipt,
 } from './types'
 
 type Result<T> = { success: boolean; message: string; data: T }
@@ -102,6 +103,24 @@ export async function getAnnouncementHistory(
     ...announcementSession(session),
     params: { before },
   })
+  return requireServerSuccess(response.data).data
+}
+
+export async function getAnnouncementRecipients(
+  id: number,
+  state: string,
+  before: number,
+  signal: AbortSignal,
+  session: string | undefined
+): Promise<AnnouncementPage<AnnouncementReceipt>> {
+  const response = await api.get<Result<AnnouncementPage<AnnouncementReceipt>>>(
+    `${adminPath}/${id}/recipients`,
+    {
+      signal,
+      ...announcementSession(session),
+      params: { before, state },
+    }
+  )
   return requireServerSuccess(response.data).data
 }
 

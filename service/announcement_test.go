@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -305,6 +306,11 @@ func TestAnnouncementDeliveryDefaultsToTheMembersNotificationMethod(t *testing.T
 				require.NoError(t, db.Where("announcement_id = ? AND user_id = ?", publication.ID, members[i]).Take(&receipt).Error)
 				assert.Equal(t, tc.reason, receipt.Reason)
 				if tc.reason == "" {
+					method := tc.method
+					if method == "" {
+						method = dto.NotifyTypeEmail
+					}
+					assert.Equal(t, method, receipt.Channel)
 					assert.Equal(t, 1, sent[members[i]], tc.name)
 					assert.Equal(t, model.DeliverySent, receipt.State)
 					assert.Zero(t, receipt.ReadAt)
@@ -315,6 +321,40 @@ func TestAnnouncementDeliveryDefaultsToTheMembersNotificationMethod(t *testing.T
 			}
 		})
 	}
+}
+
+func TestAnnouncementHistoryKeepsReadAndReminderStatusSeparate(t *testing.T) {
+	db := useAnnouncementTestDB(t)
+	ctx := t.Context()
+	now := time.Now()
+	for i := 1; i <= 6; i++ {
+		name := fmt.Sprintf("member%d", i)
+		user := model.User{Id: i, Username: name, AffCode: name, Status: common.UserStatusEnabled}
+		if i != 6 {
+			user.Email = name + "@fixture.invalid"
+		}
+		require.NoError(t, db.Create(&user).Error)
+	}
+	publication, err := model.CreateManualAnnouncement(ctx, model.Announcement{RequestKey: "six", Kind: model.AnnouncementManual, Audience: model.AnnouncementAll, ActorID: 1, External: true, Title: "Example", CreatedAt: now.Unix()}, nil, 6)
+	require.NoError(t, err)
+	sent := 0
+	_, err = deliverAnnouncementBatch(ctx, func() time.Time { return now }, func(int, string, dto.UserSetting, dto.Notify) error { sent++; return nil })
+	require.NoError(t, err)
+	require.Equal(t, 5, sent)
+	require.NoError(t, model.MarkAnnouncementRead(ctx, 6, publication.ID, nil))
+	items, err := model.ListAnnouncementHistory(ctx, 0, 20)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.NotNil(t, items[0].Actor)
+	assert.Equal(t, "member1", items[0].Actor.Username)
+	assert.EqualValues(t, 5, items[0].Delivery[model.DeliverySent])
+	assert.EqualValues(t, 1, items[0].Delivery[model.DeliverySkipped])
+	skipped, err := model.ListAnnouncementReceipts(ctx, publication.ID, 0, model.DeliverySkipped, 20)
+	require.NoError(t, err)
+	require.Len(t, skipped, 1)
+	assert.True(t, skipped[0].Read)
+	assert.Equal(t, dto.NotifyTypeEmail, skipped[0].Channel)
+	assert.Equal(t, "no_email_address", skipped[0].Reason)
 }
 
 func TestAnnouncementDeliveryDoesNotSendSiteOnlyOrReopenOldReminders(t *testing.T) {
@@ -354,6 +394,14 @@ func TestAnnouncementDeliveryDoesNotSendSiteOnlyOrReopenOldReminders(t *testing.
 	assert.Equal(t, model.DeliverySkipped, receipts[1].State)
 	assert.Equal(t, "admin_announcements_off", receipts[1].Reason)
 	assert.Equal(t, model.DeliveryInApp, receipts[2].State)
+	broadcast, err := model.CreateManualAnnouncement(ctx, model.Announcement{RequestKey: "site-all", Kind: model.AnnouncementManual, Audience: model.AnnouncementAll}, nil, 1)
+	require.NoError(t, err)
+	require.NoError(t, expandAnnouncementAudience(ctx))
+	rows, err := model.ListAnnouncementReceipts(ctx, broadcast.ID, 0, "", 20)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, model.DeliveryInApp, rows[0].State)
+	assert.Empty(t, rows[0].Channel)
 }
 
 func TestAnnouncementDeliveryDoesNotReclaimInFlightOrInterruptedSends(t *testing.T) {

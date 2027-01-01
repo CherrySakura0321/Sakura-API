@@ -44,6 +44,7 @@ func SetApiRouter(router *gin.Engine) {
 
 		announcementAdmin := apiRouter.Group("/admin/announcements", middleware.DisableCache(), middleware.AdminAuth())
 		announcementAdmin.GET("", controller.GetAnnouncementHistory)
+		announcementAdmin.GET("/:id/recipients", controller.GetAnnouncementRecipients)
 		announcementAdmin.POST("/preview", controller.PreviewAnnouncement)
 		announcementAdmin.POST("", middleware.UserCriticalRateLimit("announcement-publish"), controller.PublishAnnouncement)
 		announcementAdmin.POST("/:id/retry", middleware.UserCriticalRateLimit("announcement-publish"), controller.RetryAnnouncement)
